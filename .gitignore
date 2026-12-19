@@ -1,0 +1,8 @@
+bin/
+obj/
+ref/
+logs/
+*.pdb
+*.user
+.vs/
+*.zip

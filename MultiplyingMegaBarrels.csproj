@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>MultiplyingMegaBarrels</AssemblyName>
+    <RootNamespace>MultiplyingMegaBarrels</RootNamespace>
+    <Version>1.0.0</Version>
+    <Authors>LoneWolfYamamoto</Authors>
+    <Copyright>Copyright (c) 2026 LoneWolfYamamoto</Copyright>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <!-- No debug file and no build-machine paths inside the DLL. -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Folder that holds SharpPluginLoader.Core.dll (copy it from <game>\nativePC\plugins\CSharp\Loader\). -->
+    <SplRefDir Condition="'$(SplRefDir)' == ''">$(MSBuildProjectDirectory)\ref\</SplRefDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="SharpPluginLoader.Core">
+      <HintPath>$(SplRefDir)SharpPluginLoader.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- ImGui.NET for the status window. SharpPluginLoader 2.0.0 already contains ImGui.NET 1.90.2 and loads it, so only the
+         compile-time reference is taken from its NuGet package (SharpPluginLoader.ImGui); nothing of it is copied or shipped. -->
+    <PackageReference Include="SharpPluginLoader.ImGui" Version="1.90.2" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+  <!-- The source must never call the game's type-info function (GetDti) or ask for trusted type lookups: the build stops if it does. -->
+  <Target Name="GuardForbiddenCalls" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_GuardSrc Include="@(Compile)" />
+    </ItemGroup>
+    <ReadLinesFromFile File="%(_GuardSrc.FullPath)">
+      <Output TaskParameter="Lines" ItemName="_GuardLine" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_GuardHit Include="@(_GuardLine)" Condition="$([System.String]::Copy('%(Identity)').Contains('GetDti')) Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', 'trusted\s*:'))" />
+    </ItemGroup>
+    <Error Condition="'@(_GuardHit)' != ''" Text="Forbidden call in the source: @(_GuardHit)" />
+  </Target>
+</Project>
