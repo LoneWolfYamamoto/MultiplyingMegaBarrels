@@ -1,4 +1,4 @@
-# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.0.0
+# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.1.0
 
 Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hokage. When a Mega Barrel Bomb you placed blows up, the next Mega Barrel Bombs fly in from all sides, and the blasts keep going as long as they keep hitting the monster.
 
@@ -8,7 +8,8 @@ Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hoka
 - Each barrel that flies in is caught in the blast before it, blows up and calls the next ones. As long as the blasts keep hitting the monster, it goes on with no limit on the count. The blasts multiply and never stop: a truly dirty jutsu.
 - The spot slowly moves towards the nearest large monster.
 - No items are used up. You only place the first one.
-- The chain stops when the blasts keep missing the monster, when the chain of blasts breaks, or when the quest ends.
+- It works in quests and in the Guiding Lands.
+- The chain stops when the blasts keep missing the monster, when the chain of blasts breaks, or when the quest ends or you leave the Guiding Lands.
 
 ## Requirements
 
@@ -37,7 +38,7 @@ Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hoka
 | `Enabled` | `true` | `false` turns the plugin off for the whole game start (nothing is changed in the game). |
 | `SoloOnly` | `false` | `true` makes it work only when you play alone (no other hunter in your session and no other member in the quest). |
 | `WriteLog` | `false` | `true` writes a detailed log to `nativePC\plugins\CSharp\MultiplyingMegaBarrels\logs\` (a new file at each game start). `false` creates no file or folder. |
-| `ShowStatus` | `false` | `true` shows the state of the chain in one line in the top left corner during quests. |
+| `ShowStatus` | `false` | `true` shows the state of the chain in one line in the top left corner during quests and in the Guiding Lands. |
 
 ## Multiplayer
 
@@ -88,7 +89,8 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 - 飛んできたタルは前の爆発に巻き込まれて爆発し、また次のタルを呼びます。爆発がモンスターに当たり続けるかぎり、数の上限なく続きます。爆発が増えて増えて止まらない、卑劣な術です。
 - 爆発の場所は、近くの大型モンスターのほうへ少しずつ寄っていきます。
 - アイテムは減りません。置くのは最初の 1 個だけです。
-- 連鎖が止まるのは、爆発が続けて外れたとき、爆発の連鎖が途切れたとき、クエストが終わったときです。
+- クエストと導きの地で動きます。
+- 連鎖が止まるのは、爆発が続けて外れたとき、爆発の連鎖が途切れたとき、クエストが終わったとき、導きの地を出たときです。
 
 ### 使い方
 
@@ -102,7 +104,7 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 
 - `Enabled`（初期値 `true`）：連鎖のオン/オフです。ゲームの起動時に読みます。
 - `SoloOnly`（初期値 `false`）：`true` にすると、ソロのときだけ動きます。
-- `ShowStatus`（初期値 `false`）：`true` にすると、クエスト中に画面の左上へ連鎖の状態を 1 行出します。
+- `ShowStatus`（初期値 `false`）：`true` にすると、クエスト中と導きの地で、画面の左上へ連鎖の状態を 1 行出します。
 - `WriteLog`（初期値 `false`）：`true` にすると、ログファイルを書きます。
 
 全設定は上の英語の Settings の表にあります。

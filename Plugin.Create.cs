@@ -370,8 +370,8 @@ public partial class Plugin
         if (!QuestOk(out var qwhy))
             return $"quest not ok: {qwhy}";
         var q = _questInst;
-        if (q == 0 || !IsReadable(q + QuestStateOffset, 4) || MemoryUtil.Read<uint>(q + QuestStateOffset) != QuestStateRunning)
-            return "the quest state is no longer 0x2";
+        if (!_inField && (q == 0 || !IsReadable(q + QuestStateOffset, 4) || MemoryUtil.Read<uint>(q + QuestStateOffset) != QuestStateRunning))
+            return "the quest state is no longer 0x2";   // the Guiding Lands has no quest state (QuestOk above covers it)
         string? busy;
         try
         {

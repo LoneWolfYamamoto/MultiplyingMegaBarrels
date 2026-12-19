@@ -1,4 +1,4 @@
-// Mutually Multiplying Mega Barrels 1.0.0
+// Mutually Multiplying Mega Barrels 1.1.0
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Plugin.cs - the SharpPluginLoader entry (config, load checks, hooks), the per-frame steps, the table of tracked Mega Barrel
@@ -73,7 +73,7 @@ public partial class Plugin : IPlugin
     public string Name => "Mutually Multiplying Mega Barrels";
     public string Author => "LoneWolfYamamoto";
 
-    private const string Version = "1.0.0";
+    private const string Version = "1.1.0";
     private const string BuildKind = "stream";  // in the LOAD line
     private const string ModFolder = "MultiplyingMegaBarrels";
     private const string MegaBarrelVariant = "gm017_001";
@@ -1505,6 +1505,8 @@ public partial class Plugin : IPlugin
         StepArea(frame, now);
         if (_state != ModState.Ready)
             return;
+        // 4b. the Guiding Lands (no quest callbacks there): treated as a quest with id 0 (Plugin.Field.cs)
+        StepField(frame, now);
         // 5. player
         RefreshPlayer(frame, now);
         NoteSoloFirstRead();
@@ -1579,6 +1581,50 @@ public partial class Plugin : IPlugin
         _scanRoots = ModNotReady() is null && _chain.CanAct && !_chain.RunActive && !_chain.CreateCapReached ? 1 : 0;   // not when broken or inert; not after the create cap
     }
 
+    /// <summary>a quest begins (the enter callback, or the Guiding Lands, which is treated as a quest with id 0).</summary>
+    private void BeginQuest(string reason, int questId, long frame, long now)
+    {
+        NewEpochV1(reason, clear: true, frame, now);
+        _inQuest = true;
+        _questCompleted = false;
+        _questId = questId;
+        Volatile.Write(ref _questIdShared, questId);
+        _questEnterTs = now;
+        _qsHave = false;
+        _qsOk = false;
+        _createdThisQuest = false;
+        _questIdleFrameMs.Clear();
+        _trackIncomplete = null;
+        // the singletons are looked up again for each quest (a pointer kept from the hub is not trusted),
+        // and the solo line of the last quest is not shown in this one
+        _questInst = 0;
+        _questInstNextTry = 0;
+        // the out-of-range quest state is logged once per quest (not only per start; no key read any more)
+        _qsOutOfRangeNoted = false;
+        _lastSoloWhy = null;
+        _lastSoloRf = false;
+        _chain.NewQuest();
+        _hit.NewQuest();
+        if (_solo is not null && !_soloOk && _soloLoadState == "pending sPlayer")
+        {
+            CheckSPlayer(atLoad: false);
+            if (_soloLoadState == "pending sPlayer")
+                SPlayerPendingFailed("still pending at the first quest enter", frame);
+        }
+    }
+
+    /// <summary>a quest ends (a leave / fail / cancel / abandon / return callback, or leaving the Guiding Lands).</summary>
+    private void EndQuest(string reason, long frame, long now)
+    {
+        // after a quest (or the Guiding Lands) ends, the Guiding Lands is not entered again before an area change (Plugin.Field.cs)
+        _fieldWaitBusy = true;
+        NewEpochV1(reason, clear: true, frame, now);
+        _inQuest = false;
+        _inField = false;
+        _questEnterTs = 0;
+        _qsOk = false;
+    }
+
     // ---- step 2: quest callbacks ----
     private void StepQuestCallbacks(long frame, long now)
     {
@@ -1588,33 +1634,8 @@ public partial class Plugin : IPlugin
             switch (cb.What)
             {
                 case "enter":
-                    NewEpochV1(reason, clear: true, frame, now);
-                    _inQuest = true;
-                    _questCompleted = false;
-                    _questId = cb.Id;
-                    Volatile.Write(ref _questIdShared, cb.Id);
-                    _questEnterTs = now;
-                    _qsHave = false;
-                    _qsOk = false;
-                    _createdThisQuest = false;
-                    _questIdleFrameMs.Clear();
-                    _trackIncomplete = null;
-                    // the singletons are looked up again for each quest (a pointer kept from the hub is not trusted),
-                    // and the solo line of the last quest is not shown in this one
-                    _questInst = 0;
-                    _questInstNextTry = 0;
-                    // the out-of-range quest state is logged once per quest (not only per start; no key read any more)
-                    _qsOutOfRangeNoted = false;
-                    _lastSoloWhy = null;
-                    _lastSoloRf = false;
-                    _chain.NewQuest();
-                    _hit.NewQuest();
-                    if (_solo is not null && !_soloOk && _soloLoadState == "pending sPlayer")
-                    {
-                        CheckSPlayer(atLoad: false);
-                        if (_soloLoadState == "pending sPlayer")
-                            SPlayerPendingFailed("still pending at the first quest enter", frame);
-                    }
+                    _inField = false;   // a real quest is never the Guiding Lands
+                    BeginQuest(reason, cb.Id, frame, now);
                     break;
                 case "accept":
                 case "depart":
@@ -1634,10 +1655,7 @@ public partial class Plugin : IPlugin
                 case "cancel":
                 case "abandon":
                 case "return":
-                    NewEpochV1(reason, clear: true, frame, now);
-                    _inQuest = false;
-                    _questEnterTs = 0;
-                    _qsOk = false;
+                    EndQuest(reason, frame, now);
                     break;
                 default:
                     NewEpochV1(reason, clear: false, frame, now);
@@ -1814,6 +1832,8 @@ public partial class Plugin : IPlugin
             if (leftQuest)
             {
                 _inQuest = false;
+                _inField = false;
+                _fieldWaitBusy = true;
                 _qsOk = false;
             }
         }
@@ -1829,6 +1849,14 @@ public partial class Plugin : IPlugin
         {
             _qsOk = false;
             _questWhy = "not in a quest";
+            return;
+        }
+        if (_inField)
+        {
+            // the Guiding Lands has no quest state: ok once it was entered QuestBaselineAfterS ago (area ready is QuestOk's own check)
+            var fieldS = _questEnterTs != 0 ? Ms(now - _questEnterTs) / 1000 : 0;
+            _qsOk = fieldS >= QuestBaselineAfterS;
+            _questWhy = _qsOk ? "ok" : $"Guiding Lands entered {fieldS:0.0} s ago (need {QuestBaselineAfterS:0} s)";
             return;
         }
         if (_questInst == 0 && frame >= _questInstNextTry)
