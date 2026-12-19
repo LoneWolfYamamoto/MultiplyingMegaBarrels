@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>MultiplyingMegaBarrels</AssemblyName>
     <RootNamespace>MultiplyingMegaBarrels</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Authors>LoneWolfYamamoto</Authors>
     <Copyright>Copyright (c) 2026 LoneWolfYamamoto</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>

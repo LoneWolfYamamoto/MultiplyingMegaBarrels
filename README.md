@@ -1,4 +1,4 @@
-# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.1.0
+# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.1.1
 
 Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hokage. When a Mega Barrel Bomb you placed blows up, the next Mega Barrel Bombs fly in from all sides, and the blasts keep going as long as they keep hitting the monster.
 

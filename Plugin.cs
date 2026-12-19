@@ -1,4 +1,4 @@
-// Mutually Multiplying Mega Barrels 1.1.0
+// Mutually Multiplying Mega Barrels 1.1.1
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Plugin.cs - the SharpPluginLoader entry (config, load checks, hooks), the per-frame steps, the table of tracked Mega Barrel
@@ -73,7 +73,7 @@ public partial class Plugin : IPlugin
     public string Name => "Mutually Multiplying Mega Barrels";
     public string Author => "LoneWolfYamamoto";
 
-    private const string Version = "1.1.0";
+    private const string Version = "1.1.1";
     private const string BuildKind = "stream";  // in the LOAD line
     private const string ModFolder = "MultiplyingMegaBarrels";
     private const string MegaBarrelVariant = "gm017_001";
@@ -2338,11 +2338,12 @@ public partial class Plugin : IPlugin
 
     private void NoteHomingSeen(long now)
     {
+        var parked = HitJudge.ParkedStacks(_samples);
         foreach (var s in _samples)
         {
             if (s.Inst == 0 || !s.Read)
                 continue;
-            if (StreamRules.HomingCandidate(s.Read, s.PosReadable, s.PosOk, s.Pos, s.HealthOk, s.Health, s.Em))
+            if (!parked.Contains(s.Inst) && StreamRules.HomingCandidate(s.Read, s.PosReadable, s.PosOk, s.Pos, s.HealthOk, s.Health, s.Em))
                 _homingSeen[s.Inst] = (s.Pos, now);
             else
                 _homingSeen.Remove(s.Inst);

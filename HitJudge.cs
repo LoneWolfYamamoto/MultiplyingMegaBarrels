@@ -58,6 +58,11 @@ public sealed class HitJudge
     public const double TailMs = 2000;       // after a normal run end
     public const int MaxPending = 32;        // caps
     public const int MaxWatch = 24;
+    // parked entries: the Guiding Lands keeps a pool of list entries stacked on one point at full health (2026-12-20 play-test:
+    // 24 entries, 6 kinds x 4, max health 240-600, all 1773 u from a blast). ParkedMin or more valid entries at full health within
+    // ParkedU of each other are not monsters in play: the census neither counts nor watches them, and homing does not aim at them.
+    public const float ParkedU = 5f;
+    public const int ParkedMin = 3;
     public const int MaxCensusRecords = 32;
     public const int MaxDropLines = 2000;    // DROP and RISE lines per quest (one LIMIT line when reached)
     public const double BaselineFreshMs = 100; // a watched value is baseline_k only when read this recently (else the census value)
@@ -467,6 +472,31 @@ public sealed class HitJudge
 
     private const int MaxVerdictRuns = 32;
 
+    /// <summary>
+    /// The instances of the parked stacks among the read entries of list: valid entries at full health with at least ParkedMin - 1
+    /// other such entries within ParkedU. Pure arithmetic on values already read; empty when there is none.
+    /// </summary>
+    public static HashSet<nint> ParkedStacks(IReadOnlyList<MonsterSample> list)
+    {
+        var res = new HashSet<nint>();
+        var v = new List<MonsterSample>();
+        foreach (var m in list)
+            if (m.Inst != 0 && ((long)m.Inst & 7) == 0 && Valid(m) && m.Health >= m.Max - 0.5f)
+                v.Add(m);
+        if (v.Count < ParkedMin)
+            return res;
+        for (int i = 0; i < v.Count; i++)
+        {
+            int n = 0;
+            for (int j = 0; j < v.Count; j++)
+                if (i != j && Vector3.DistanceSquared(v[i].Pos, v[j].Pos) <= ParkedU * ParkedU)
+                    n++;
+            if (n + 1 >= ParkedMin)
+                res.Add(v[i].Inst);
+        }
+        return res;
+    }
+
     private static bool Valid(MonsterSample m) =>
         m.Read && m.PosOk && m.HealthOk && EmAllowed(m.Em) && float.IsFinite(m.Max) && m.Max > 0 && m.Max <= 2_000_000f &&
         float.IsFinite(m.Health) && m.Health >= 0 && m.Health <= m.Max + 0.5f && ChainRules.IsFinite(m.Pos);
@@ -583,10 +613,16 @@ public sealed class HitJudge
     private void Census(Window w, IReadOnlyList<MonsterSample> list, long frame, long nowTs, int questId)
     {
         w.CensusDone = true;
-        int valid = 0, inR = 0, inBand = 0, farther = 0, insane = 0, unreadable = 0, nulls = 0;
+        int valid = 0, inR = 0, inBand = 0, farther = 0, insane = 0, unreadable = 0, nulls = 0, parkedN = 0;
         var band = new List<(MonsterSample M, float D)>();
+        var parked = ParkedStacks(list);
         foreach (var m in list)
         {
+            if (parked.Contains(m.Inst))
+            {
+                parkedN++;   // a parked stack entry is not a monster in play (counted in the lines only)
+                continue;
+            }
             if (m.Inst == 0)
             {
                 nulls++;   // an empty list entry is not a monster (counted in the summary only)
@@ -666,10 +702,10 @@ public sealed class HitJudge
         {
             _summaryWritten = true;
             Log("CENSUS", $"CENSUS summary q{questId}: list {list.Count}, valid within {R:0} u {inR}, {R:0}-{Band:0} u {inBand}, farther {farther}, " +
-                          $"failing sanity {insane}, unreadable {unreadable}, empty entries {nulls}");
+                          $"failing sanity {insane}, unreadable {unreadable}, empty entries {nulls}, parked {parkedN}");
         }
         var sb = new StringBuilder();
-        sb.Append($"CENSUS {w.Tag}: list {list.Count}, valid {valid}, near (<= {R:0} u) {w.Near.Count}");
+        sb.Append($"CENSUS {w.Tag}: list {list.Count}, valid {valid}, parked {parkedN}, near (<= {R:0} u) {w.Near.Count}");
         if (w.Near.Count > 0)
             sb.Append(": ").Append(string.Join("; ", w.Near.Select(n => $"em {n.Em} 0x{(long)n.Inst:X} d {n.Dist:0} u hp {CurrentHealth(list, n.Inst):0.0}/{n.Max:0} base {n.Baseline:0.0}")));
         if (band.Count > 0)
