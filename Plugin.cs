@@ -1,4 +1,4 @@
-// Mutually Multiplying Mega Barrels 1.1.1
+// Mutually Multiplying Mega Barrels 1.2.0
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Plugin.cs - the SharpPluginLoader entry (config, load checks, hooks), the per-frame steps, the table of tracked Mega Barrel
@@ -59,6 +59,10 @@ public class Config : IConfig
     public string Version { get; set; } = "1";
     // The chain on / off. true = on from the first frame after the load checks passed.
     public bool Enabled { get; set; } = true;
+    // Set to true by a menu (the ModMenu mod's "Clear the leftover barrels now" box): the mod clears its own barrels left standing
+    // once and sets it back to false. Never saved in this file.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ClearNow { get; set; }
     // true = only when the hunter plays alone (no other hunter in the hub slots, at most one member in the quest session); if the
     // solo check cannot be set up at load, the chain stays off for that game start. false = also in multiplayer.
     public bool SoloOnly { get; set; } = false;
@@ -73,7 +77,7 @@ public partial class Plugin : IPlugin
     public string Name => "Mutually Multiplying Mega Barrels";
     public string Author => "LoneWolfYamamoto";
 
-    private const string Version = "1.1.1";
+    private const string Version = "1.2.0";
     private const string BuildKind = "stream";  // in the LOAD line
     private const string ModFolder = "MultiplyingMegaBarrels";
     private const string MegaBarrelVariant = "gm017_001";
@@ -322,6 +326,8 @@ public partial class Plugin : IPlugin
         // +0x92C got bit 0x800 at its +1 setup (StreamRules.RemovedAtSetup): the game is removing it; not flown, not
         // standing, its release without a blast is no surprise, and the watch skips it
         public bool RemovedByGame;
+        // marked by a clear from the menu (Plugin.Clear.cs); RemovedByGame is set too
+        public bool ClearedByKey;
     }
 
     /// <summary>the flight of one own barrel (OnUpdate thread only; kept on its TrackEntry, so it goes with it).</summary>
@@ -1408,13 +1414,18 @@ public partial class Plugin : IPlugin
     private void UpdateCore()
     {
         if (_state == ModState.NotEnabled)
+        {
+            if (_config is not null)
+                _config.ClearNow = false;   // a clear asked from the menu does nothing then
             return;
+        }
         var t0 = Stopwatch.GetTimestamp();
         if (_updateTid == 0)
             _updateTid = GetCurrentThreadId();
         var frame = Interlocked.Increment(ref _frameNo);
         if (_broken || _state != ModState.Ready)
         {
+            DropClearRequest(_broken ? "the mod stopped in this start" : $"the mod is not ready ({_state})");
             PublishStatus(t0);
             if (_flushNow == 1 || (Pending.Count > 0 && Ms(t0 - Interlocked.Read(ref _lastFlushTs)) >= FlushEveryMs))
                 Flush();
@@ -1504,7 +1515,10 @@ public partial class Plugin : IPlugin
         // 4. area
         StepArea(frame, now);
         if (_state != ModState.Ready)
+        {
+            DropClearRequest($"the mod is not ready ({_state})");
             return;
+        }
         // 4b. the Guiding Lands (no quest callbacks there): treated as a quest with id 0 (Plugin.Field.cs)
         StepField(frame, now);
         // 5. player
@@ -1558,6 +1572,8 @@ public partial class Plugin : IPlugin
             // 12c. the read-only watch of standing barrels and the ID table (Plugin.Volley.cs)
             StepWatch(frame, now);
             TakeEnded(frame);   // a watch surprise turns the chain off (its RUN line now)
+            // 12e. a clear asked from the menu (Config.ClearNow) clears the own barrels that stand (Plugin.Clear.cs)
+            StepClearKey(frame, now);
         }
         else
             StopAllFlights(busy ? $"area busy ({_busyReason})" : "a quest callback waits");   // no flight goes on over a skipped frame
@@ -2230,6 +2246,7 @@ public partial class Plugin : IPlugin
     /// </summary>
     private static string? OwnUnlandedText(TrackEntry? entry) =>
         entry is not { OwnNo: > 0 } ? null
+        : entry.RemovedByGame ? $"being removed by the game (92C bit 0x800{(entry.ClearedByKey ? ", set by a clear from the menu" : "")})"
         : entry.Flight is not { } f ? "never started (no flight)"
         : f.Stopped ? f.StopWhy == "arrived" ? null : $"stopped before it arrived ({f.StopWhy})"
         : f.Flying ? "was still flying"

@@ -1,4 +1,4 @@
-# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.1.1
+# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.2.0
 
 Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hokage. When a Mega Barrel Bomb you placed blows up, the next Mega Barrel Bombs fly in from all sides, and the blasts keep going as long as they keep hitting the monster.
 
@@ -27,7 +27,10 @@ Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hoka
 - It works as soon as it is installed. No key is needed. Place a Mega Barrel Bomb and set it off.
 - Only Mega Barrel Bombs you placed yourself start a chain. Barrels placed by other hunters do not.
 - Barrels left standing after a chain start a new chain when they blow up, for example when you shoot them or a monster touches them.
-- The settings are read once at game start, so a change to the settings takes effect at the next game start. To switch the plugin off, set `Enabled` to `false` and restart the game.
+- The settings file is read once at game start, so an edit to it takes effect at the next game start. `Enabled` is read then: with `false`, nothing runs in that game start. To switch the plugin off, set `Enabled` to `false` and restart the game.
+- With ModMenu (an in-game menu opened with F5), the chain can also be switched off and on during play, when `Enabled` was `true` at game start. The on/off chosen in ModMenu is kept in `ModMenu.json` and applied again at the next game start. ModMenu is optional.
+- In ModMenu, tick the box Clear the leftover barrels now: the barrels this mod made that are still standing disappear without blowing up. Barrels placed by you or other hunters stay. A running chain stops.
+- Clearing works only in solo, in a quest or in the Guiding Lands, whatever `SoloOnly` is set to. The box unticks itself.
 
 ## Settings
 
@@ -40,16 +43,22 @@ Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hoka
 | `WriteLog` | `false` | `true` writes a detailed log to `nativePC\plugins\CSharp\MultiplyingMegaBarrels\logs\` (a new file at each game start). `false` creates no file or folder. |
 | `ShowStatus` | `false` | `true` shows the state of the chain in one line in the top left corner during quests and in the Guiding Lands. |
 
+`ClearNow` is set only by ModMenu (its clear box) and is never saved in `MultiplyingMegaBarrels.json`.
+
 ## Multiplayer
 
 It also works online. The blasts deal heavy damage to monsters, which gives you an advantage. To use it only when you play alone, set `SoloOnly` to `true`.
 
 ## Known issues
 
-- A few barrels may be left standing after a chain.
+- A few barrels may be left standing after a chain. With ModMenu, you can clear them in solo (see Usage).
 - In multiplayer the chain tends to stop sooner than in solo. This is being improved.
 - If another mod has changed the same part of the game's code, this plugin stays off (the reason is written to the SharpPluginLoader log).
 - If the config file cannot be read (for example because of a typing error), the plugin stays off in that game start.
+
+## Works well with
+
+- **ModMenu** (an in-game menu opened with F5): switch the chain on or off during play (when `Enabled` was `true` at game start). With 1.2.0 or later, you can also clear the leftover barrels with one tick box. It clears only the barrels the mod made, not the ones you placed, and only when you play alone, in a quest or in the Guiding Lands.
 
 ## Uninstallation
 
@@ -94,11 +103,14 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 
 ### 使い方
 
-導入するだけで動きます。キー操作はありません。大タル爆弾Gを置いて、爆発させてください。
+導入するだけで動きます。キー操作はありません。大タル爆弾G を置いて、爆発させてください。
 
-- 連鎖を始めるのは、自分で置いた大タル爆弾Gだけです。ほかのハンターが置いたタルからは始まりません。
+- 連鎖を始めるのは、自分で置いた大タル爆弾G だけです。ほかのハンターが置いたタルからは始まりません。
 - 連鎖のあとに立ったまま残ったタルは、撃ったりモンスターが触れたりして爆発すると、そこからまた連鎖が始まります。
-- 止めるときは `Enabled` を `false` にして、ゲームを起動し直します。
+- `Enabled` はゲームの起動時に読みます。起動時に `false` なら、その起動の間は何も動きません。止めるときは `Enabled` を `false` にして、ゲームを起動し直します。
+- ModMenu（F5 で開く MOD 切り替えメニュー）を一緒に入れると、起動時に `Enabled` が `true` なら、ゲームの途中でも連鎖をオン/オフできます。ModMenu で切り替えたオン/オフは `ModMenu.json` に残り、次の起動でも効きます。ModMenu は必須ではありません。
+- ModMenu の消す項目（残った大タル爆弾G をいま消す）にチェックを入れると、この MOD が出したタルのうち、立ったまま残っているものが爆発せずに消えます。自分やほかのハンターが置いたタルは消えません。続いている連鎖は止まります。
+- 消せるのは、ソロでクエスト中か導きの地にいるときだけです（`SoloOnly` の設定に関係なく）。チェックは自動で外れます。設定ファイルには保存されません。
 
 ### 主な設定
 
@@ -116,8 +128,12 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 
 ### 注意点
 
-- 連鎖のあと、タルがいくつか立ったまま残ることがあります。
+- 連鎖のあと、タルがいくつか立ったまま残ることがあります。ModMenu を入れていれば、ソロのときに消せます（使い方を参照）。
 - マルチプレイでは、ソロより連鎖が短く止まりやすくなります。現在改善中です。
+
+### おすすめの組み合わせ
+
+- ModMenu（F5 で開く MOD 切り替えメニュー）：起動時に `Enabled` が `true` なら、ゲームの途中で連鎖をオン/オフできます。1.2.0 以降は、残った大タル爆弾G をチェック 1 つで消せます。消すのは MOD が出したタルだけで（自分で置いたタルは消しません）、ソロでクエスト中か導きの地にいるときだけです。
 
 ### クレジット
 
