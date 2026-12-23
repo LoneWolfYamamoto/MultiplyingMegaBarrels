@@ -2,9 +2,9 @@
 //
 // WHAT THIS FILE IS
 //   Small decisions of the plugin glue, kept apart from Plugin*.cs so that they can be tested without the game: the known-live set
-//   before our create, the +1 setup verdict of an own barrel, the hook-start byte check, the status line text, the sPlayer pending
-//   timeout, the texts of the capped CAUSE and GIMMICK log lines (LineCap counts them) and the frame-time statistics (a fixed
-//   histogram, so a RUN end line never sorts a long list).
+//   before our create, the +1 setup verdict of an own barrel, the hook-start byte check, the status line text, the
+//   texts of the capped CAUSE and GIMMICK log lines (LineCap counts them) and the frame-time statistics (a fixed histogram, so a RUN
+//   end line never sorts a long list).
 //   No game reads, no game calls, no SharpPluginLoader types. Plugin*.cs reads the game and passes plain values here.
 
 using System.Text;
@@ -19,7 +19,6 @@ public sealed class StatusInputs
 {
     public bool Enabled;
     public bool ModOff;
-    public bool SoloUnavailable;
     public bool InQuest;
     public bool ToggleRecent;              // within 5 s of an on/off change
     public bool ToggleOn;
@@ -29,9 +28,6 @@ public sealed class StatusInputs
     public string? LastStopText;       // "run 4 stopped: 3 misses (12 blasts)"
     public bool LastStopRecent;        // within 5 s
     public bool QuestOk;
-    public string? SoloWhy;            // the last per-second solo check (null = solo or not checked)
-    public bool SoloReadFailure;
-    public bool SoloReady;             // the load-time solo checks passed (sPlayer cross-check done)
     public bool CreateCapReached;      // the per-start own-create cap is reached (no new roots until the game restarts)
 }
 
@@ -60,7 +56,6 @@ public sealed class LineCap
 
 public static class PluginRules
 {
-    public const int SPlayerPendingFrames = 600;   // OnUpdates with a main player before a pending sPlayer check counts as failed
     public const int MaxCauseLines = 200;          // CAUSE lines per start (then one limit line)
     public const int MaxGimmickLines = 60;         // GIMMICK lines per start (then one limit line)
 
@@ -188,15 +183,13 @@ public static class PluginRules
 
     public static string Hex(byte[] bytes, int count) => string.Join(" ", bytes.Take(count).Select(x => x.ToString("X2")));
 
-    /// <summary>The status line. The quest/area branch comes before the solo branch, and a solo read failure is told apart.</summary>
+    /// <summary>The status line (null = nothing to show).</summary>
     public static string? StatusText(StatusInputs s)
     {
         if (!s.Enabled)
             return null;
         if (s.ModOff)
             return "Chain: MOD off - see log";
-        if (s.SoloUnavailable)
-            return "Chain: solo check unavailable - chain will not run (see log)";
         if (!s.InQuest && !s.ToggleRecent)
             return null;
         if (!s.ToggleOn)
@@ -214,12 +207,6 @@ public static class PluginRules
             return $"Chain: ON - no new chains: {ChainLoop.MaxOwnCreatesPerStart} barrels made this game start (restart the game to chain again)";
         if (s.InQuest && !s.QuestOk)
             return "Chain: ON - paused: quest/area changing";
-        if (s.InQuest && s.SoloWhy is not null)
-        {
-            if (!s.SoloReady)
-                return "Chain: ON - paused: solo check not ready (see log)";
-            return s.SoloReadFailure ? "Chain: ON - paused: solo check not readable (see log)" : "Chain: ON - paused: not solo";
-        }
         return "Chain: ON - waiting for your barrel";
     }
 
@@ -242,7 +229,6 @@ public static class PluginRules
             : reason.StartsWith("L3: the waiting link") ? $"waited too long for the next barrel ({blasts} blasts)"
             : reason.StartsWith("CREATE own#") && reason.Contains("over the bound") ? $"waited too long for the next barrel ({blasts} blasts)"
             : reason.StartsWith("L4: child blew at +0") ? "new barrel blew before setup (test data); off for this quest"
-            : reason.StartsWith("L5") ? "not solo"
             : reason == "switched off" ? "switched off (Enabled = false)"
             // the create cap and the quest-state wind-down end the launching (no OFF)
             : reason.StartsWith("L3: the own-create cap") ? $"the limit of {ChainLoop.MaxOwnCreatesPerStart} barrels per game start was reached ({blasts} blasts)"
@@ -330,9 +316,6 @@ public static class PluginRules
     }
 
     public const double MaxStepGapMs = 100;
-
-    /// <summary>A pending sPlayer cross-check counts as failed at the first quest enter or after 600 OnUpdates with a main player.</summary>
-    public static bool SPlayerPendingTimedOut(int framesWithPlayer, bool questEntered) => questEntered || framesWithPlayer >= SPlayerPendingFrames;
 
     /// <summary>
     /// The three create-race checks of CallTimeProblem: a game barrel create in flight, the foreign-create sequence moved since the

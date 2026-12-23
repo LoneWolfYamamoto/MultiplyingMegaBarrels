@@ -2,7 +2,7 @@
 //
 // WHAT THIS FILE IS
 //   The on/off (OnEnabled, fed from the Enabled setting every OnUpdate), the chain-off reasons (forQuest / forStart), the run
-//   state machine (Idle -> LinkDue(k) -> Creating -> WaitChild(k) -> LinkDue(k+1) -> ... -> ended -> Idle), the root gates R1-R11,
+//   state machine (Idle -> LinkDue(k) -> Creating -> WaitChild(k) -> LinkDue(k+1) -> ... -> ended -> Idle), the root gates R1-R12,
 //   the link gates L1-L13 with their report order, the BE4 rule, the frozen create plan, the stream of own barrels (pairs, refill,
 //   re-throw, homing, own leftovers as roots, the stop rules) and the crash-guard numbers.
 //   It never reads game memory, never calls the game and never touches hooks. Plugin.cs reads the game, fills the plain values
@@ -70,6 +70,11 @@ public sealed class BlastRead
     // for an own barrel whose flight did not end by arriving (it stopped in the air, never started, or still
     // flies), how its flight ended (Plugin, from TrackEntry.Flight); null when it arrived (on the ground) or it is not own
     public string? OwnUnlanded;
+    // a barrel the hunter shot with the slinger (ShotRoot.Noted), how its shot ended, and, once it is read as placed (ShotRoot.AsPlaced),
+    // the spots to try after Pos when the game finds no ground there
+    public bool Shot;
+    public int ShotEnd;
+    public IReadOnlyList<Vector3> OtherSpots = Array.Empty<Vector3>();
 
     public string CauseText => ChainRules.CauseText(Cause, SiteRva);
 }
@@ -86,6 +91,7 @@ public sealed class RootContext
     public long NowTs;
     public Vector3? PlayerPos;
     public bool WindDown;              // the quest-end wind-down is on (an own leftover is no root then)
+    public IReadOnlyList<Vector3>? Monsters;   // the live large monsters' positions, read now; only with a candidate shot with the slinger (R12)
 }
 
 /// <summary>
@@ -114,8 +120,6 @@ public sealed class LinkInputs
     public bool ParentVtOk;            // L4: the parent's vtable still reads uGm017
     public string ParentVtText = "";
     public bool ParentSetupOk;         // L4 for k >= 2: the parent (child k-1) passed its +1 setup check (or the setup was seen at its blast read)
-    public string? SoloWhy;            // L5: null = solo
-    public bool SoloReadFailure;
     public Vector3? PlayerPos;         // logged only (no L6 gate); null = not readable, logged as n/a
     public int OwnBlown, OwnStanding, Foreign, Maybe; // L8
     public int FreeEntries;            // L9
@@ -498,11 +502,10 @@ public sealed class ChainLoop
     public const double ChildWindowMs = 1000;
     public const float SpotDriftMax = 5f;                // L4
     public const double OverlapMs = 800;                 // (= HitJudge W)
-    public const int SoloFailsForOff = 5;                // L5
     public const int MaxRootLinesPerQuest = 200;         // cap of ROOT refused lines
 
-    // L6 (the player's distance from the spot) is gone; the other gates keep their names and order
-    private static readonly string[] GateOrder = { "L1", "L2", "L12", "L3", "L4", "L5", "L7", "L8", "L9", "L10", "L11", "L13" };
+    // L5 (alone only) and L6 (the player's distance from the spot) are gone; the other gates keep their names and order
+    private static readonly string[] GateOrder = { "L1", "L2", "L12", "L3", "L4", "L7", "L8", "L9", "L10", "L11", "L13" };
 
     private readonly Action<string, string> _log;
     private readonly long _tps;
@@ -580,6 +583,8 @@ public sealed class ChainLoop
     public int LeftoverFlame { get; private set; }
     /// <summary>whether the active run's root is an own leftover.</summary>
     public bool RootIsLeftover { get; private set; }
+    /// <summary>whether the active run's root was shot with the slinger (ShotRoot).</summary>
+    public bool RootIsShot { get; private set; }
     /// <summary>member records folded away in the active run (TrimMembers). For tests.</summary>
     public int FoldedMembers => _ev.Made;
     /// <summary>the member records kept now, the run's blast positions kept now, the bans kept now. For tests (the bounds).</summary>
@@ -1576,7 +1581,7 @@ public sealed class ChainLoop
                    // the refills, re-throws, own leftovers set off, and the own creates of this start (a statistic, no cap)
                    $"{(UncappedOn ? $", refills {Refills} (skipped {RefillSkips}), re-throws {Rethrows} (blew after {RethrowBlown}){(RethrowHeld > 0 ? $", re-throws held back {RethrowHeld}" : "")}, own leftovers set off {LeftoverFlame}" +
                                     $"{(_placedFlame > 0 ? $", placed barrels' blasts near the spot {_placedFlame}" : "")}" +
-                                    $"{(RootIsLeftover ? ", the root was an own leftover" : "")}, own creates this start {OwnCreatesThisStart}" : "")}";
+                                    $"{(RootIsLeftover ? ", the root was an own leftover" : RootIsShot ? ", the root was shot with the slinger" : "")}, own creates this start {OwnCreatesThisStart}" : "")}";
         HomingAndReplanLines();   // one HOMING and one REPLAN line per run
         PairsLine();              // one PAIRS line per run (with pairs)
         // the last MemberLineListed members (a run with no count cap can have thousands; a capped run lists all, as before)
@@ -1691,7 +1696,6 @@ public sealed class ChainLoop
     public int TailRefused { get; private set; }
     private bool _r8Noted;   // the one UNEXPECTED line of an R8 refusal per start (no OFF) was written
     private bool _questCbSinceRoot;
-    private int _soloFails;
     private int _rootLinesThisQuest;
     private readonly Queue<EndedRun> _ended = new();
     // children recognised as "set off at +0 before the game's +1 setup", with the values seen; cleared at quest enter
@@ -1769,7 +1773,6 @@ public sealed class ChainLoop
             Off = OffClass.None;
             OffReason = null;
         }
-        _soloFails = 0;
         _rootLinesThisQuest = 0;
         _preSetup.Clear();
     }
@@ -1784,34 +1787,13 @@ public sealed class ChainLoop
             End(reason, dropAll: true, frame);
     }
 
-    /// <summary>Records one solo check result (root, link or the once-per-second check). 5 read failures in a row = OFF forQuest.</summary>
-    public void NoteSolo(string? why, bool readFailure, long frame)
-    {
-        if (CountSolo(why, readFailure))
-            ChainOff(OffClass.ForQuest, $"solo check failed to read at {_soloFails} checks in a row ({why})", frame);
-    }
-
-    // true when this result makes 5 read failures in a row
-    private bool CountSolo(string? why, bool readFailure)
-    {
-        if (why is not null && readFailure)
-        {
-            _soloFails++;
-            return _soloFails >= SoloFailsForOff;
-        }
-        _soloFails = 0;
-        return false;
-    }
-
-    public int SoloFails => _soloFails;
-
     // =====================================================================
     // roots
     // =====================================================================
 
     /// <summary>
     /// The root candidates of this OnUpdate (blasts of barrels that are not members of the active run, read while the toggle was On).
-    /// Checks R1-R9 for each, then R10 (solo) for the single qualifying one. Every failure is one ROOT line.
+    /// Checks R1-R12 for each; the single qualifying one is accepted. Every failure is one ROOT line.
     /// </summary>
     /// <summary>
     /// why the own leftover b is the last ended run's own tail (null when it is not): set off by another barrel's
@@ -1836,7 +1818,7 @@ public sealed class ChainLoop
                $"{Math.Max(0, since):0} ms after that run's end or its last tail blast (within {StreamRules.TailWindowMs:0} ms), no placed barrel's blast near it";
     }
 
-    public RootResult OnRootCandidates(IReadOnlyList<BlastRead> candidates, RootContext ctx, Func<(string? Why, bool ReadFailure)> solo)
+    public RootResult OnRootCandidates(IReadOnlyList<BlastRead> candidates, RootContext ctx)
     {
         var result = new RootResult();
         var qualifying = new List<BlastRead>();
@@ -1852,8 +1834,9 @@ public sealed class ChainLoop
             if (_placedBlasts.Count > MaxPlacedBlasts)
                 _placedBlasts.RemoveAt(0);
         }
-        foreach (var b in candidates)
+        foreach (var read in candidates)
         {
+            var b = read;
             // R1
             if (!(ToggleOn && ctx.ModReady && Off == OffClass.None))
             {
@@ -1908,6 +1891,12 @@ public sealed class ChainLoop
                     AddRunBlast(Ms(b.Ts - _volleyStartTs), b.Pos);
                     if (b.Ts > _streamLastBlastTs)
                         _streamLastBlastTs = b.Ts;
+                    // a run from the slinger that has found no ground yet: a placed barrel stood on the ground, so the run goes on from there
+                    if (!b.Shot && RootIsShot && State != RunState.Watching && StreamRemoved > 0 && NoMemberGotOff())
+                    {
+                        _otherSpots.Clear();
+                        MoveShotSpot(b.Pos, ShotRoot.NoGroundStop, $"the placed barrel {b.Label} blew there");
+                    }
                 }
                 // the run stays active while its volley stands (Watching), so a new root is refused until it is over
                 if (Stream)
@@ -1989,14 +1978,29 @@ public sealed class ChainLoop
             // R7: never a root (link 1 must be at blast frame + 1 on this thread, L3). the OFF forQuest stays for a 19F/262
             // root  (only those reached R7 then); for the causes newly accepted by R5 (0DC, other, unknown) nothing says
             // off-thread or late is wrong, so it is a plain refusal and the chain stays on.
-            if (!b.OnUpdateThread || ctx.Frame != b.Frame + 1)
+            // a barrel shot with the slinger blows in its own update, which the game runs on any of its threads: its values were read
+            // there, by the thread that updates it, so only a late one is refused
+            if ((!b.OnUpdateThread && !b.Shot) || ctx.Frame != b.Frame + 1)
             {
-                var why = !b.OnUpdateThread ? "off-thread" : $"late (blast frame {b.Frame}, now {ctx.Frame})";
-                var offToo = (b.Cause is BlastCause.Slinger or BlastCause.Weapon) && !b.IsOwn;   // never for an own leftover
+                var why = !b.OnUpdateThread && !b.Shot ? "off-thread" : $"late (blast frame {b.Frame}, now {ctx.Frame})";
+                var offToo = (b.Cause is BlastCause.Slinger or BlastCause.Weapon) && !b.IsOwn && !b.Shot;   // never for an own leftover or a shot one
                 RootLine($"ROOT refused (R7: {why} blast, cause {b.CauseText}{(offToo ? "" : ", no OFF")}): {b.Label}");
                 if (offToo)
                     ChainOff(OffClass.ForQuest, $"late or off-thread blast ({why}) of root candidate {b.Label}", ctx.Frame);
                 continue;
+            }
+            // R12. a barrel shot with the slinger: its own values, then the run's spot (where the ground probably is). From here on it is
+            // read as a barrel the hunter had placed at that spot; R8 and R11 check that one
+            if (b.Shot)
+            {
+                var sp = ShotRoot.ValueProblem(b);
+                var spots = sp is null ? ShotRoot.Spots(b.Pos, b.ShotEnd, ctx.Monsters, ctx.PlayerPos, out sp) : new List<Vector3>();
+                if (spots.Count == 0)
+                {
+                    RootLine($"ROOT refused (R12: shot with the slinger: {sp}, no OFF): {b.Label}");
+                    continue;
+                }
+                b = ShotRoot.AsPlaced(b, spots);
             }
             // R8. The refusal always stays (these values feed the create's a2 and our writes). It never turns the chain off: a
             // game barrel set off in its create frame, before the game's +1 setup, reads st != 8 or health != 0, and some quests
@@ -2036,16 +2040,17 @@ public sealed class ChainLoop
         // unknown). Otherwise (two non-0DC, e.g. one monster sweep over two barrels, or only 0DC ones) all are refused, as did
         // for two 19F. Only candidates that passed R4-R8 count here (a late R7 one or an R8 one is already out).
         // own leftovers in the same frame (one slinger shot or one cascade over several): a placed barrel is preferred (the
-        // own ones are refused and become the run's flame); with own ones only, the first is the root and the others its flame
+        // own ones are refused and become the run's flame); with own ones only, the first is the root and the others its flame.
+        // a barrel shot with the slinger comes after a placed one and before an own one
         var sameFrameFlame = new List<BlastRead>();
-        if (qualifying.Count > 1 && qualifying.Any(q => q.IsOwn))
+        if (qualifying.Count > 1 && qualifying.Any(q => q.IsOwn || q.Shot))
         {
-            var placed = qualifying.Where(q => !q.IsOwn).ToList();
-            var keep = placed.Count > 0 ? placed : new List<BlastRead> { qualifying[0] };
+            var placed = qualifying.Where(q => !q.IsOwn && !q.Shot).ToList();
+            var keep = placed.Count > 0 ? placed : new List<BlastRead> { qualifying.FirstOrDefault(q => q.Shot) ?? qualifying[0] };
             foreach (var q in qualifying.Where(q => !keep.Contains(q)))
             {
                 sameFrameFlame.Add(q);
-                RootLine($"ROOT refused (R9: own leftover in the same frame as {keep[0].Label}{(keep.Count == 1 ? ", the root candidate" : "")}; " +
+                RootLine($"ROOT refused (R9: {(q.Shot ? "shot with the slinger" : "own leftover")} in the same frame as {keep[0].Label}{(keep.Count == 1 ? ", the root candidate" : "")}; " +
                          $"its flame if a run starts): {q.Label}");
             }
             qualifying = keep;
@@ -2075,16 +2080,6 @@ public sealed class ChainLoop
             return result;
         }
         var r = qualifying[0];
-        // R10
-        var (soloWhy, readFail) = solo();
-        NoteSolo(soloWhy, readFail, ctx.Frame);
-        if (soloWhy is not null)
-        {
-            RootLine($"ROOT refused (R10: not solo: {soloWhy}): {r.Label}");
-            return result;
-        }
-        if (Off != OffClass.None)
-            return result;
         // accepted
         RunNo++;
         State = RunState.LinkDue;
@@ -2118,6 +2113,10 @@ public sealed class ChainLoop
             _watchStartTs = 0;
             Refills = RefillSkips = Rethrows = RethrowBlown = RethrowDropped = RethrowHeld = LeftoverFlame = 0;
             RootIsLeftover = r.IsOwn;
+            RootIsShot = r.Shot;
+            _otherSpots.Clear();
+            _otherSpots.AddRange(r.OtherSpots);
+            _spotTriesLeft = ShotRoot.FirstTries(r);
             StreamRemoved = 0;
             StreamLeft = 0;
             StreamLost = 0;
@@ -2169,7 +2168,10 @@ public sealed class ChainLoop
                 if (!q.AllReadable || !ChainRules.IsFinite(q.Pos))
                     continue;
                 AddRunBlast(Math.Max(0, Ms(q.Ts - r.Ts)), q.Pos);
-                LeftoverFlame++;
+                if (q.IsOwn)
+                    LeftoverFlame++;
+                else
+                    _placedFlame++;
             }
             _volleyBaseDeg = double.NaN;
             _volleyStartTs = r.Ts;
@@ -2191,9 +2193,11 @@ public sealed class ChainLoop
             overlap = $"overlap with run {_prevRunNo} (last blast {Ms(r.Ts - _prevRunLastBlastTs):0} ms ago)";
         var player = ctx.PlayerPos is { } pp ? $"{Vector3.Distance(pp, r.Pos):0} u" : "n/a";
         Log("ROOT", $"ROOT {RunNo} accepted: {r.Label} cause {r.CauseText} owner main spot {ChainRules.V(r.Pos)} yaw {ChainRules.YawDeg(r.Quat):0.0} " +
-                    $"(tilt {ChainRules.TiltDeg(r.Quat):0.00}) BE4 0x{r.BE4:X} player {player} solo ok wait {RunWaitMs:0} ms{(overlap is not null ? $" [{overlap}]" : "")}" +
+                    $"(tilt {ChainRules.TiltDeg(r.Quat):0.00}) BE4 0x{r.BE4:X} player {player} wait {RunWaitMs:0} ms{(overlap is not null ? $" [{overlap}]" : "")}" +
                     $"{(UncappedOn ? $" stream with no count cap{(PairsOn ? $" in pairs (slots of 2, every {StreamRules.SlotStepMs:0} ms)" : "")}" : Stream ? $" stream of up to {VolleyN}{(PairsOn ? $" in pairs ({VolleyN / 2} slots of 2, every {StreamRules.SlotStepMs:0} ms)" : "")}" : VolleyProbe ? $" volley of {VolleyN}" : "")}" +
-                    $"{(r.IsOwn ? " [the root is an own leftover]" : "")}{(sameFrameFlame.Count > 0 ? $" [{sameFrameFlame.Count} own leftover(s) in the same frame are its flame]" : "")}");
+                    $"{(r.IsOwn ? " [the root is an own leftover]" : "")}{(r.Shot ? $" [shot with the slinger: it {ShotRoot.EndText(r.ShotEnd)} and blew {candidates.First(c => c.Key == r.Key).Pos.Y - r.Pos.Y:0} u above the spot, where it is read as placed" +
+                    $"{(r.OtherSpots.Count > 0 ? $"; other heights to try: {string.Join(", ", r.OtherSpots.Select(o => $"{o.Y:0}"))}" : "")}]" : "")}" +
+                    $"{(sameFrameFlame.Count > 0 ? $" [{sameFrameFlame.Count} other barrel(s) in the same frame are its flame]" : "")}");
         result.Accepted = true;
         result.Run = RunNo;
         result.Root = r;
@@ -2266,7 +2270,7 @@ public sealed class ChainLoop
         // the wait (ParentMaxAgeMs) is checked below with the waits.
         var ms = Ms(x.NowTs - p.Ts);
         var firstEval = !LinkWaiting;
-        if (!p.OnUpdateThread)
+        if (!p.OnUpdateThread && !p.Shot)   // a barrel shot with the slinger blows on any thread (R7)
             Fail("L3", "the parent's blast was read off the OnUpdate thread", OffClass.ForQuest, $"late or off-thread blast (off-thread) of member {p.Label}");
         else if (firstEval && x.Frame != p.Frame + 1)
             Fail("L3", $"late blast (blast frame {p.Frame}, now {x.Frame})", OffClass.ForQuest, $"late or off-thread blast (late, blast frame {p.Frame}, now {x.Frame}) of member {p.Label}");
@@ -2311,13 +2315,6 @@ public sealed class ChainLoop
         var parentFree = Stream && k >= 2;
         if (!x.ParentVtOk && !parentFree)
             Fail("L4", $"parent vtable {x.ParentVtText}");
-        // L5
-        // the 5th read failure in a row turns the chain off forQuest; it is applied after the LINK line like every other OFF class,
-        // so the run ends with this link's reason and not from inside the gate list
-        var soloOff = CountSolo(x.SoloWhy, x.SoloReadFailure);
-        if (x.SoloWhy is not null)
-            Fail("L5", $"not solo: {x.SoloWhy}", soloOff ? OffClass.ForQuest : OffClass.None,
-                soloOff ? $"solo check failed to read at {_soloFails} checks in a row ({x.SoloWhy})" : null);
         // L6 removed in the player's distance from the spot never stops a chain. The position value feeds
         // no game call and no write (only this log text and the DROP lines). The player POINTER is the create's a3, so its readability
         // is checked in Plugin.DoCreate and again in CallTimeProblem (PlayerA3Problem; a refusal with no OFF, not a distance check).
@@ -2657,12 +2654,13 @@ public sealed class ChainLoop
             Fail("L11", $"arc probe: {arcProblem}");
         else if (plan.Problem is not null)
             Fail("L11", $"plan {plan.Problem}");
-        // L13. Pre-deploy for a parent-free stream link (S2..) a game barrel create in flight or just run is a WAIT ("race",
-        // bounded by the quiet rule); DoCreate's CreateRaceNow / LastCallProblem re-check right before the call is unchanged. S1 still ends.
+        // L13. Pre-deploy for a stream link a game barrel create in flight or just run is a WAIT ("race", bounded by the quiet rule, for S1 by
+        // ParentMaxAgeMs); DoCreate's CreateRaceNow / LastCallProblem re-check right before the call is unchanged. S1 waits too (it ended the
+        // run before): a barrel shot with the slinger (SlingerMegaBarrel) is often made just when the shot sets off a placed one.
         if (x.InFlight != 0 || x.ForeignCreateRecent || !x.QueueEmpty)
         {
             var raceText = $"a game barrel create is in flight or just ran (in flight {x.InFlight}, foreign create this or previous frame {(x.ForeignCreateRecent ? "yes" : "no")}, queue {(x.QueueEmpty ? "empty" : "not empty")})";
-            if (parentFree)
+            if (Stream)
                 waits.Add(("race", raceText));
             else
                 Fail("L13", raceText);
@@ -2672,7 +2670,7 @@ public sealed class ChainLoop
         var sb = new StringBuilder();
         var playerText = playerDist is { } pd ? $"{pd:0} u" : "n/a";
         sb.Append($"LINK {RunNo}.{k} request f={x.Frame} (+{ms:0.0} ms after parent) parent {p.Label} {p.Key} cause {p.CauseText} player {playerText} ");
-        sb.Append($"live {live} (own {x.OwnBlown + x.OwnStanding}, foreign {x.Foreign}, maybe {x.Maybe}) solo {(x.SoloWhy is null ? "ok" : "NO")} {x.StreakText} ");
+        sb.Append($"live {live} (own {x.OwnBlown + x.OwnStanding}, foreign {x.Foreign}, maybe {x.Maybe}) {x.StreakText} ");
         sb.Append($"spacing {(spacing >= 0 ? spacing.ToString() : "n/a")} frames fps {x.Fps:0} census {x.CensusUs:0} us BE4 0x{plan.BE4:X} {be4Note}");
         sb.Append($" wait {RunWaitMs:0} ms{(firstEval ? "" : $" (waited {x.Frame - _waitFromFrame} frames)")}");
         // the flight, and what had to change for it (written in every LINK line of the probe)
@@ -3068,6 +3066,20 @@ public sealed class ChainLoop
         StreamMemberEnded(key, $"removed by the game at its +1 setup ({why})", double.NaN);
         Log(Kind, $"{Kind} run {RunNo}: {label} {key} removed by the game at its +1 setup ({why}); not flown, not counted as standing; " +
                   $"{_volleyStanding.Count} still standing");
+        // a root shot with the slinger: when the first members were all removed at their start and none got off, there is no ground near
+        // the height of the spot. Then the next spot is tried, and after the last one no more are launched
+        if (Stream && RootIsShot && State != RunState.Watching && NoMemberGotOff() && --_spotTriesLeft <= 0)
+        {
+            if (_otherSpots.Count == 0)
+            {
+                EnterWatching($"the first {StreamRemoved} barrels were all removed by the game at their start: no ground near the height of the spot " +
+                              $"{ChainRules.V(HomeSpot)} (the root was shot with the slinger)", frame);
+                return true;
+            }
+            var next = _otherSpots[0];
+            _otherSpots.RemoveAt(0);
+            MoveShotSpot(next, ShotRoot.SpotTries, "the first barrels were all removed by the game at their start");
+        }
         // its replacement is planned for the same slot and role (at most MaxRefillTries per slot and role) while launching
         if (Stream && PairsOn && Refill && State != RunState.Watching && _streamMembers.TryGetValue(key, out var gm) && gm.Slot > 0 &&
             double.IsFinite(gm.ArriveMs) && gm.Link >= 1)
@@ -3096,6 +3108,26 @@ public sealed class ChainLoop
         }
         MaybeEndWatching(frame);   // all gone, or (stream) none flies any more
         return true;
+    }
+
+    private readonly List<Vector3> _otherSpots = new();   // a root shot with the slinger: the spots not tried yet (ShotRoot.Spots)
+    private int _spotTriesLeft;                           // ... and how many more members the game may remove at the present one
+
+    /// <summary>whether every member of the run so far was removed or lost before its flight (one just made does not count yet).</summary>
+    private bool NoMemberGotOff() => _streamOrder.All(m => m.Lost || (m.Phase == MemberPhase.Planned && m.Outcome.Length == 0));
+
+    /// <summary>
+    /// moves the spot of a run whose root was shot with the slinger, before any of its members got off the ground. The next members are
+    /// planned from there; the root counts as placed there (L4). The bans belong to starts at the old height and go.
+    /// </summary>
+    private void MoveShotSpot(Vector3 to, int tries, string why)
+    {
+        Log(Kind, $"{Kind} run {RunNo}: {why}; the spot moves from {ChainRules.V(HomeSpot)} to {ChainRules.V(to)} (the root was shot with the slinger)");
+        Spot = HomeSpot = to;
+        if (Parent is not null)
+            Parent.Pos = to;
+        _bans.Clear();
+        _spotTriesLeft = tries;
     }
 
     /// <summary>

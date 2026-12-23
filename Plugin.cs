@@ -1,19 +1,19 @@
-// Mutually Multiplying Mega Barrels 1.2.0
+// Mutually Multiplying Mega Barrels 1.2.1
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Plugin.cs - the SharpPluginLoader entry (config, load checks, hooks), the per-frame steps, the table of tracked Mega Barrel
 // Bombs, the monster reads of the hit judge, the log and the status window.
 //
 // WHAT THIS MOD DOES
-//   When a Mega Barrel Bomb (item 76, uGm017) that the main player placed blows up, whatever set it off, it becomes the root of a
-//   run: the plugin creates more Mega Barrel Bombs with the game's own create function and flies them in on spinning, curving arcs,
-//   two at a time from different directions, so that each lands in the blast before it and keeps the chain going at the same spot.
+//   When a Mega Barrel Bomb (item 76, uGm017) that the main player placed, or shot with the slinger (the mod SlingerMegaBarrel,
+//   ShotRoot.cs), blows up, whatever set it off, it becomes the root of a run: the plugin creates more Mega Barrel Bombs with the
+//   game's own create function and flies them in on spinning, curving arcs, two at a time from different directions, so that each
+//   lands in the blast before it and keeps the chain going at the same spot.
 //   The spot slowly follows the nearest large monster. A run stops when its blasts keep missing the monster, when the chain of
 //   blasts breaks, when the quest ends, or at any safety stop. No item is used.
 //
 // SETTINGS (SharpPluginLoader config of this plugin, read once at load)
 //   Enabled    (true)  - the chain on / off.
-//   SoloOnly   (false) - true: only when the hunter plays alone (the check of PouchResetKey and DoubleConfirmSkip).
 //   WriteLog   (false) - true: a log file in <game>\nativePC\plugins\CSharp\MultiplyingMegaBarrels\logs. False: no file or folder.
 //   ShowStatus (false) - true: a one-line status window in the top left corner during quests.
 //   Problems (exceptions, unexpected values, the chain turned off by a safety stop, failed load checks) also go to the
@@ -31,8 +31,8 @@
 //     unexpected leaves the plugin off. Any surprise at run time turns the chain off for the quest or for the game start.
 //   - Every SharpPluginLoader callback catches its exceptions.
 //
-// The pure logic is in ChainLoop.cs / StreamRules.cs (runs, gates, the stream), HitJudge.cs (hit / miss) and SoloCheck.cs (solo
-// check). The create path and the flights are in Plugin.Create.cs, the scans in Plugin.Scan.cs.
+// The pure logic is in ChainLoop.cs / StreamRules.cs (runs, gates, the stream), ShotRoot.cs (slinger roots), HitJudge.cs (hit /
+// miss) and PluginRules.cs. The create path and the flights are in Plugin.Create.cs, the scans in Plugin.Scan.cs.
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -63,9 +63,6 @@ public class Config : IConfig
     // once and sets it back to false. Never saved in this file.
     [System.Text.Json.Serialization.JsonIgnore]
     public bool ClearNow { get; set; }
-    // true = only when the hunter plays alone (no other hunter in the hub slots, at most one member in the quest session); if the
-    // solo check cannot be set up at load, the chain stays off for that game start. false = also in multiplayer.
-    public bool SoloOnly { get; set; } = false;
     // Own log file in <game>\nativePC\plugins\CSharp\MultiplyingMegaBarrels\logs. false = no log file or folder is created.
     public bool WriteLog { get; set; } = false;
     // A one-line status window in the top left corner during quests.
@@ -77,7 +74,7 @@ public partial class Plugin : IPlugin
     public string Name => "Mutually Multiplying Mega Barrels";
     public string Author => "LoneWolfYamamoto";
 
-    private const string Version = "1.2.0";
+    private const string Version = "1.2.1";
     private const string BuildKind = "stream";  // in the LOAD line
     private const string ModFolder = "MultiplyingMegaBarrels";
     private const string MegaBarrelVariant = "gm017_001";
@@ -246,16 +243,6 @@ public partial class Plugin : IPlugin
     private EventHandler? _processExitHandler;
     private ChainLoop _chain = null!;
     private HitJudge _hit = null!;
-    private SoloCheck? _solo;
-    private string _soloLoadState = "not checked";   // "ok", "pending sPlayer", or the failure
-    private bool _soloOk;
-    private string? _soloLastLine;
-    private string? _soloHubInfo;
-    private string? _lastSoloWhy;
-    private bool _lastSoloRf;                      // the last per-second solo check could not read a field
-    private bool _soloFirstReadNoted;              // "CHECK solo first read" written once
-    private int _sPlayerPendingFrames;             // OnUpdates with a main player while the sPlayer cross-check is pending
-    private long _nextSoloStatus;
     private int _processId;
     private bool _prejitDone;
     private bool _broken;
@@ -506,7 +493,6 @@ public partial class Plugin : IPlugin
 
     // ---- problem lines into the SharpPluginLoader log (whatever WriteLog says), at most MaxSplLines per game start ----
     private const int MaxSplLines = 40;
-    private static volatile bool SoloOnlyAtLoad;   // the SoloOnly setting (set once in LoadConfig; read by IsProblemLine)
     private static int _splLines;
     private static readonly ConcurrentQueue<(bool Error, string Text)> SplQueue = new();
 
@@ -515,8 +501,7 @@ public partial class Plugin : IPlugin
     private static bool IsProblemLine(string kind, string text) =>
         kind is "UNEXPECTED" or "EXCEPTION" or "MOD"
         || (kind == "OFF" && !text.Contains(" cleared ", StringComparison.Ordinal))
-        || (kind == "CHECK" && text.Contains("FAILED", StringComparison.Ordinal)
-            && !(text.StartsWith("CHECK solo", StringComparison.Ordinal) && !SoloOnlyAtLoad))
+        || (kind == "CHECK" && text.Contains("FAILED", StringComparison.Ordinal))
         || ((kind == "LOAD" || kind == "HOOK") && text.Contains("refused", StringComparison.Ordinal));
 
     /// <summary>Queues one line for the SharpPluginLoader log (written on the OnUpdate / load thread by DrainSplLog). Rate-limited.</summary>
@@ -651,6 +636,7 @@ public partial class Plugin : IPlugin
 
     public void OnLoad()
     {
+        EmbeddedModMenu.EmbeddedMenu.Attach(this);
         try
         {
             LoadConfig();
@@ -670,9 +656,9 @@ public partial class Plugin : IPlugin
         DrainSplLog();
         try
         {
-            Log.Info($"[{ModFolder}] loaded {Version}: enabled {_config.Enabled}, solo only {_config.SoloOnly}, " +
+            Log.Info($"[{ModFolder}] loaded {Version}: enabled {_config.Enabled}, " +
                      $"{(_state == ModState.Ready ? "load checks passed" : $"OFF for this game start ({(_modOffWhy.Length > 0 ? _modOffWhy : "load error")})")}, " +
-                     $"solo check {_soloLoadState}, status window {_config.ShowStatus}, log {(_logOn ? _logPath : "off")}");
+                     $"status window {_config.ShowStatus}, log {(_logOn ? _logPath : "off")}");
         }
         catch
         {
@@ -681,8 +667,9 @@ public partial class Plugin : IPlugin
     }
 
     /// <summary>
-    /// Reads the config (SharpPluginLoader's ConfigManager) and writes it back with every field, so the file always lists all four
-    /// settings. A file that cannot be read leaves the plugin off for this start and is never overwritten (_saveBroken).
+    /// Reads the config (SharpPluginLoader's ConfigManager) and writes it back with every field, so the file always lists every
+    /// setting (a setting of an older version that no longer exists is ignored and dropped). A file that cannot be read leaves the
+    /// plugin off for this start and is never overwritten (_saveBroken).
     /// </summary>
     private void LoadConfig()
     {
@@ -712,7 +699,6 @@ public partial class Plugin : IPlugin
                 ToSplLog(false, $"could not write the config (read-only or locked?), the values read are used: {e.GetType().Name}: {e.Message}");
             }
         }
-        SoloOnlyAtLoad = _config.SoloOnly;
         _cfgGuard = new ConfigGuard(BeforeConfigUnload);
     }
 
@@ -836,7 +822,7 @@ public partial class Plugin : IPlugin
                          "Flights write +0x160..+0x168 and +0x170..+0x17C of own " +
                          $"verified barrels only (FLIGHT lines {StreamRules.MaxFlightLines} of which per-frame {StreamRules.MaxFlightFrameLines}, ARRIVE lines " +
                          $"{StreamRules.MaxArriveLines}, WATCH lines {VolleyRules.MaxWatchLines} (changes only), IDTABLE lines {VolleyRules.MaxIdTableLines} per start)");
-            Note("CONFIG", $"CONFIG Enabled {_config.Enabled}, SoloOnly {_config.SoloOnly}, WriteLog {_config.WriteLog}, ShowStatus {_config.ShowStatus}" +
+            Note("CONFIG", $"CONFIG Enabled {_config.Enabled}, WriteLog {_config.WriteLog}, ShowStatus {_config.ShowStatus}" +
                            $"{(_saveBroken ? " (the config file is not written in this start)" : "")}");
             _processExitHandler = (_, _) =>
             {
@@ -908,24 +894,6 @@ public partial class Plugin : IPlugin
                 return;
             }
             Note("CHECK", "CHECK store widths ok");
-            // the solo check. With SoloOnly a failure leaves the MOD hooked but the chain off for this start (fail-safe); without
-            // SoloOnly the solo check is not needed and a failure is only logged
-            if (ScanSolo(out var netGlobal) is { } so)
-            {
-                _soloLoadState = so;
-                Note("CHECK", $"CHECK solo FAILED: {so}");
-                Note("SOLO", $"SOLO check unavailable: {so}");
-                if (_config.SoloOnly)
-                    _chain.ChainOff(OffClass.ForStart, $"solo check unavailable: {so}", 0);
-                else
-                    Note("SOLO", "SOLO not needed: SoloOnly is false, the chain also runs in multiplayer");
-            }
-            else
-            {
-                _solo = new SoloCheck(new GameMem(), netGlobal, _modBase + (nint)SoloCheck.SPlayerRva);
-                _soloLoadState = "pending sPlayer";
-                CheckSPlayer(atLoad: true);
-            }
             // hooks
             if (HookStartProblem(_shell.Target, _shell.StartBytes) is { } hs)
             {
@@ -950,7 +918,7 @@ public partial class Plugin : IPlugin
             Note("HOOK", $"HOOK installed gimmick-spawn at +0x{(long)(_gimmick.Target - _modBase):X} (first bytes now {StartBytesText(_gimmick.Target)})");
             _state = ModState.Ready;
             _modReady = 1;
-            Note("LOAD", $"LOAD ready: chain {(_config.Enabled ? "ON" : "OFF (Enabled false)")} from the next frame (solo only {_config.SoloOnly}, solo check {_soloLoadState})");
+            Note("LOAD", $"LOAD ready: chain {(_config.Enabled ? "ON" : "OFF (Enabled false)")} from the next frame");
         }
         catch (Exception e)
         {
@@ -1009,73 +977,9 @@ public partial class Plugin : IPlugin
         Flush();
     }
 
-    /// <summary>sPlayer = [exe+0x500ECA0] must equal SingletonManager's sPlayer (a pure lookup). Pending until both exist.</summary>
-    private void CheckSPlayer(bool atLoad)
-    {
-        if (_solo is null || _soloOk || _soloLoadState != "pending sPlayer")
-            return;
-        nint fixedP = 0, single = 0;
-        var g = _solo.SPlayerGlobal;
-        if (IsReadable(g, 8))
-            fixedP = MemoryUtil.Read<nint>(g);
-        try
-        {
-            single = SingletonManager.GetSingleton("sPlayer")?.Instance ?? 0;
-        }
-        catch
-        {
-            single = 0;
-        }
-        if (fixedP == 0 || single == 0)
-        {
-            if (atLoad)
-                Note("CHECK", $"CHECK solo sPlayer pending: [exe+0x{SoloCheck.SPlayerRva:X}] = 0x{fixedP:X}, SingletonManager sPlayer = 0x{single:X} (checked again in OnUpdate)");
-            return;
-        }
-        if (fixedP != single)
-        {
-            _soloLoadState = $"[exe+0x{SoloCheck.SPlayerRva:X}] = 0x{fixedP:X} differs from SingletonManager sPlayer 0x{single:X}";
-            Note("CHECK", $"CHECK solo FAILED: {_soloLoadState}");
-            Note("SOLO", $"SOLO check unavailable: {_soloLoadState}");
-            if (_config.SoloOnly)
-                _chain.ChainOff(OffClass.ForStart, $"solo check unavailable: {_soloLoadState}", Interlocked.Read(ref _frameNo));
-            else
-                Note("SOLO", "SOLO not needed: SoloOnly is false, the chain also runs in multiplayer");
-            return;
-        }
-        _soloLoadState = "ok";
-        _soloOk = true;
-        Note("CHECK", $"CHECK solo ok: sPlayer 0x{fixedP:X} from [exe+0x{SoloCheck.SPlayerRva:X}] equals SingletonManager sPlayer");
-    }
-
-    /// <summary>The sPlayer cross-check never resolved: the solo check is unavailable for this start.</summary>
-    private void SPlayerPendingFailed(string why, long frame)
-    {
-        _soloLoadState = $"sPlayer {why}";
-        Note("CHECK", $"CHECK solo FAILED: sPlayer {why}");
-        Note("SOLO", $"SOLO check unavailable: sPlayer {why}");
-        if (_config.SoloOnly)
-            _chain.ChainOff(OffClass.ForStart, $"solo check unavailable: sPlayer {why}", frame);
-        else
-            Note("SOLO", "SOLO not needed: SoloOnly is false, the chain also runs in multiplayer");
-        TakeEnded(frame);
-    }
-
-    /// <summary>
-    /// "CHECK solo first read": the first full solo read after "CHECK solo ok", made in the
-    /// hub at the first OnUpdate with a main player and no area change, with the hub info, so one start shows that the check reads.
-    /// </summary>
-    private void NoteSoloFirstRead()
-    {
-        if (_soloFirstReadNoted || !_soloOk || _solo is null || _mainPlayer == 0 || _inQuest || _busyReason is not null)
-            return;
-        _soloFirstReadNoted = true;
-        var why = _solo.SoloWhy(_mainPlayer, out var rf);
-        Note("CHECK", $"CHECK solo first read: {why ?? "ok"} (readFailure {(rf ? "yes" : "no")}) hub {(_solo.HubInfo.Length > 0 ? _solo.HubInfo : "n/a")}");
-    }
-
     public void OnUnload()
     {
+        EmbeddedModMenu.EmbeddedMenu.Detach();
         try
         {
             try
@@ -1398,6 +1302,7 @@ public partial class Plugin : IPlugin
 
     public void OnUpdate(float deltaTime)
     {
+        EmbeddedModMenu.EmbeddedMenu.Update();
         try
         {
             UpdateCore();
@@ -1503,15 +1408,6 @@ public partial class Plugin : IPlugin
         // 3. pre-JIT in the hub
         if (!_prejitDone && !_inQuest)
             Prejit();
-        if (_solo is not null && !_soloOk && _soloLoadState == "pending sPlayer")
-        {
-            if (frame % 60 == 0)
-                CheckSPlayer(atLoad: false);
-            // a pending cross-check does not stay pending for ever
-            if (_soloLoadState == "pending sPlayer" && _mainPlayer != 0 &&
-                PluginRules.SPlayerPendingTimedOut(++_sPlayerPendingFrames, questEntered: false))
-                SPlayerPendingFailed($"still pending after {PluginRules.SPlayerPendingFrames} OnUpdates with a main player", frame);
-        }
         // 4. area
         StepArea(frame, now);
         if (_state != ModState.Ready)
@@ -1523,7 +1419,6 @@ public partial class Plugin : IPlugin
         StepField(frame, now);
         // 5. player
         RefreshPlayer(frame, now);
-        NoteSoloFirstRead();
         // 6. quest state
         StepQuestState(frame, now);
         // 7. toggle
@@ -1583,13 +1478,6 @@ public partial class Plugin : IPlugin
         {
             StepTracked(frame, now);
         }
-        // 14. solo check once per second for the status line
-        if (_chain.ToggleOn && _inQuest && !busy && QuestCbQueue.IsEmpty && now >= _nextSoloStatus)
-        {
-            _nextSoloStatus = now + Stopwatch.Frequency;
-            _lastSoloWhy = SoloNow(out var rf, "status");
-            _lastSoloRf = rf;
-        }
     }
 
     private void PublishHookFlags()
@@ -1611,22 +1499,13 @@ public partial class Plugin : IPlugin
         _createdThisQuest = false;
         _questIdleFrameMs.Clear();
         _trackIncomplete = null;
-        // the singletons are looked up again for each quest (a pointer kept from the hub is not trusted),
-        // and the solo line of the last quest is not shown in this one
+        // the singletons are looked up again for each quest (a pointer kept from the hub is not trusted)
         _questInst = 0;
         _questInstNextTry = 0;
         // the out-of-range quest state is logged once per quest (not only per start; no key read any more)
         _qsOutOfRangeNoted = false;
-        _lastSoloWhy = null;
-        _lastSoloRf = false;
         _chain.NewQuest();
         _hit.NewQuest();
-        if (_solo is not null && !_soloOk && _soloLoadState == "pending sPlayer")
-        {
-            CheckSPlayer(atLoad: false);
-            if (_soloLoadState == "pending sPlayer")
-                SPlayerPendingFailed("still pending at the first quest enter", frame);
-        }
     }
 
     /// <summary>a quest ends (a leave / fail / cancel / abandon / return callback, or leaving the Guiding Lands).</summary>
@@ -1794,8 +1673,6 @@ public partial class Plugin : IPlugin
             _busyReason = busy;
             _readyFrames = 0;
             _readySinceTs = now;
-            _lastSoloWhy = null;   // the solo text of before the area change is not shown after it
-            _lastSoloRf = false;
             return;
         }
         _busyReason = null;
@@ -1963,11 +1840,6 @@ public partial class Plugin : IPlugin
         if (r is ToggleResult.TurnedOn or ToggleResult.TurnedOff)
         {
             _statusToggleUntil = now + 5 * Stopwatch.Frequency;
-            if (r == ToggleResult.TurnedOff)
-            {
-                _lastSoloWhy = null;   // no stale solo text after the chain is turned off
-                _lastSoloRf = false;
-            }
             if (r == ToggleResult.TurnedOn && (_state != ModState.Ready || _chain.Off != OffClass.None))
                 Note("TOGGLE", $"TOGGLE on, but chain is off for this {(_chain.Off == OffClass.ForStart ? "start" : "quest")}: {_chain.OffReason}");
         }
@@ -2184,12 +2056,10 @@ public partial class Plugin : IPlugin
                     ModReady = ModNotReady() is null, QuestOk = ok, QuestWhy = qwhy, Epoch = _epoch, QuestId = _questId, Frame = frame, NowTs = Stopwatch.GetTimestamp(),
                     PlayerPos = _playerPos,
                     WindDown = _windDown is not null,   // no own leftover is a root during the quest-end wind-down
+                    // a barrel shot with the slinger often blows in the air: the monsters' feet may say where the ground is
+                    Monsters = ok && !_chain.RunActive && candidates.Any(c => c.Shot) ? ReadMonsterFeet() : null,
                 };
-                var r = _chain.OnRootCandidates(candidates, ctx, () =>
-                {
-                    var why = SoloNow(out var rf, "root");
-                    return (why, rf);
-                });
+                var r = _chain.OnRootCandidates(candidates, ctx);
                 if (r.Accepted)
                 {
                     StartRunStats();
@@ -2229,6 +2099,8 @@ public partial class Plugin : IPlugin
             owner = o.Owner != 0 && o.Owner == _mainPlayer ? OwnerKind.Main : OwnerKind.Other;
         var v = e.Vals;
         var setupOk = v.Ok && v.St == 8 && v.F878 != 0 && v.FB98 != 0 && (v.F928 & 6) == 6 && v.F8D8 == 0x41;
+        var shotEnd = 0;
+        var shot = entry is { OwnNo: 0 } && ShotRoot.Noted(AppDomain.CurrentDomain.GetData(ShotRoot.NoteKey), e.Barrel, entry.CreateTs, e.Ts, Stopwatch.Frequency, out shotEnd);
         return new BlastRead
         {
             Key = entry?.Key ?? new BarrelKey(e.Barrel, -1), Label = entry?.Label ?? $"untracked 0x{e.Barrel:X}", Tracked = entry is not null,
@@ -2236,7 +2108,7 @@ public partial class Plugin : IPlugin
             Cause = e.Scan is null ? BlastCause.Unknown : cause, SiteRva = site, Owner = owner, AllReadable = v.Ok && float.IsFinite(v.Health),
             Pos = v.Pos, Quat = v.Quat, BE4 = v.BE4, BF0 = v.BF0, C20 = v.C20, C08 = v.C08, F928 = v.F928, Health = v.Health, St = (int)v.St,
             SetupAtBlastOk = setupOk,
-            OwnUnlanded = OwnUnlandedText(entry),
+            OwnUnlanded = OwnUnlandedText(entry), Shot = shot, ShotEnd = shotEnd,
         };
     }
 
@@ -2259,7 +2131,8 @@ public partial class Plugin : IPlugin
         var ownerText = b.Owner.ToString().ToLowerInvariant();
         Note("BLAST", $"BLAST {b.Key} {b.Label} {role} f={b.Frame} at=+{Ms(e.Ts - _lastUpdateTs):0.0} ms after OnUpdate f started, tid {e.Tid}" +
                       $"{(b.OnUpdateThread ? "" : " (off-thread)")} cause {(e.Scan is null ? "no-scan" : b.CauseText)} {scanText} owner {ownerText} " +
-                      $"pos {V3(b.Pos)} BE4 0x{b.BE4:X} st {b.St} hp {b.Health:0.0}{(e.Vals.Ok ? "" : " (values unreadable)")}");
+                      $"pos {V3(b.Pos)} BE4 0x{b.BE4:X} st {b.St} hp {b.Health:0.0}{(e.Vals.Ok ? "" : " (values unreadable)")}" +
+                      $"{(b.Shot ? $" shot with the slinger ({ShotRoot.EndText(b.ShotEnd)})" : "")}");
         // for a blast whose cause is not 0DC/19F/262 (0x12DB202 included), one CAUSE line with every level the cause scan
         // already collected (no new reads), capped at MaxCauseLines per start
         if (e.Scan is { } scan && PluginRules.NeedsCauseLevels(true, b.Cause))
@@ -2384,6 +2257,33 @@ public partial class Plugin : IPlugin
         _chain.StepHoming(now, _homingNow);
     }
 
+    /// <summary>
+    /// The positions of the live large monsters, read now with the hit judge's own validated reads (R12: how high the ground is under a
+    /// blast in the air). Null when the monster list could not be read. No write, no game call.
+    /// </summary>
+    private List<Vector3>? ReadMonsterFeet()
+    {
+        try
+        {
+            var samples = new List<MonsterSample>();
+            foreach (var m in Monster.GetAllMonsters())
+            {
+                var s = new MonsterSample { Inst = m?.Instance ?? 0 };
+                if (s.Inst != 0)
+                    ReadMonster(s);
+                samples.Add(s);
+            }
+            var parked = HitJudge.ParkedStacks(samples);
+            return samples.Where(s => s.Inst != 0 && !parked.Contains(s.Inst) && StreamRules.HomingCandidate(s.Read, s.PosReadable, s.PosOk, s.Pos, s.HealthOk, s.Health, s.Em))
+                          .Select(s => s.Pos).ToList();
+        }
+        catch (Exception e)
+        {
+            Note("EXCEPTION", $"EXCEPTION monster feet {e.GetType().Name}: {e.Message}");
+            return null;
+        }
+    }
+
     private static void ReadMonster(MonsterSample s)
     {
         s.Read = true;
@@ -2449,7 +2349,6 @@ public partial class Plugin : IPlugin
         TrackEntry? pEntry = null;
         var pSameKey = !parentFree && _byAddr.TryGetValue(p.Key.Addr, out pEntry) && pEntry.Key == p.Key;
         var pProblem = parentFree ? null : PluginRules.ParentRecheckProblem(null, pSameKey, pReadable, pvt == vtBarrel);
-        var soloWhy = SoloNow(out var soloRf, "link");
         var x = new LinkInputs
         {
             Frame = frame, NowTs = nowTs, ModReady = ModNotReady() is null, QuestOk = ok, QuestWhy = qwhy, Epoch = _epoch, QuestId = _questId,
@@ -2457,7 +2356,7 @@ public partial class Plugin : IPlugin
             ParentVtOk = pProblem is null,
             ParentVtText = parentFree ? "not re-checked (stream)"
                 : pProblem is null ? "uGm017" : pvt != vtBarrel && pReadable ? $"now {CodeText(pvt)}" : $"not usable: {pProblem}",
-            SoloWhy = soloWhy, SoloReadFailure = soloRf, PlayerPos = _playerPos,
+            PlayerPos = _playerPos,
             FreeEntries = TrackCapacity - _table.Count, CreateKnown = _gimmick?.Target != 0 && _gimmickHook is not null,
             AddUnitKnown = _addUnitMgrGlobal != 0 && _addUnitFlagGlobal != 0,
             InFlight = Volatile.Read(ref _gm017InFlight), ForeignCreateRecent = Interlocked.Read(ref _foreignCreateFrame) >= frame - 1,
@@ -2590,37 +2489,6 @@ public partial class Plugin : IPlugin
         _lastUpdateTs = t0;
     }
 
-    // ---- solo ----
-    // null = may go on. Without SoloOnly nothing is refused for not being solo and nothing is read (root, link, the last check before the
-    // create, and the once-per-second status check).
-    private string? SoloNow(out bool readFailure, string where)
-    {
-        readFailure = false;
-        if (!_config.SoloOnly)
-            return null;
-        string? why;
-        if (_solo is null || !_soloOk)
-        {
-            why = $"solo check not ready ({_soloLoadState})";
-        }
-        else
-        {
-            why = _solo.SoloWhy(_mainPlayer, out readFailure);
-            if (_solo.HubInfo != _soloHubInfo)
-            {
-                _soloHubInfo = _solo.HubInfo;
-                Note("SOLO", $"SOLO info: {_soloHubInfo}");
-            }
-        }
-        var line = why is null ? "SOLO ok" : $"SOLO NOT solo: {why}";
-        if (line != _soloLastLine || (why is not null && where != "status"))
-        {
-            _soloLastLine = line;
-            Note("SOLO", $"{line} ({where})");
-        }
-        return why;
-    }
-
     // ---- pre-JIT ----
     private void Prejit()
     {
@@ -2658,7 +2526,6 @@ public partial class Plugin : IPlugin
         {
             Enabled = _state != ModState.NotEnabled,
             ModOff = _state == ModState.Off || _broken,
-            SoloUnavailable = _chain.Off == OffClass.ForStart && (_chain.OffReason ?? "").StartsWith("solo check unavailable"),
             InQuest = _inQuest,
             ToggleRecent = now <= _statusToggleUntil,
             ToggleOn = _chain.ToggleOn,
@@ -2674,9 +2541,6 @@ public partial class Plugin : IPlugin
             LastStopText = _lastRunStopText,
             LastStopRecent = _lastRunStopText is not null && Ms(now - _lastRunStopTs) <= 5000,
             QuestOk = !_inQuest || QuestOk(out _),
-            SoloWhy = _lastSoloWhy,
-            SoloReadFailure = _lastSoloRf,
-            SoloReady = _soloOk,
             CreateCapReached = _chain.CreateCapReached,
         });
         Volatile.Write(ref _overlayLine, line);
@@ -2684,6 +2548,7 @@ public partial class Plugin : IPlugin
 
     public void OnImGuiFreeRender()
     {
+        EmbeddedModMenu.EmbeddedMenu.Draw();
         try
         {
             if (!_config.ShowStatus)
@@ -2728,7 +2593,7 @@ public partial class Plugin : IPlugin
                       $"log lines dropped so far {dropped} (queue full) and {limited} (kind limits), " +
                       $"scans {Interlocked.Read(ref _scanCount)} mean/max {(Interlocked.Read(ref _scanCount) > 0 ? Us(Interlocked.Read(ref _scanTicks)) / Interlocked.Read(ref _scanCount) : 0):0}/" +
                       $"{Us(Interlocked.Read(ref _scanMaxTicks)):0} us, census last {_hit.LastCensusUs:0} us, log queue {Pending.Count}, " +
-                      $"toggle {(_chain.ToggleOn ? "on" : "off")} (Enabled {(_config.Enabled ? "on" : "off")}, solo only {(_config.SoloOnly ? "on" : "off")}), chain off {_chain.OffReasonText ?? "no"}, tracked {_table.Count} (own blown {ob}, own standing {os}, " +
+                      $"toggle {(_chain.ToggleOn ? "on" : "off")} (Enabled {(_config.Enabled ? "on" : "off")}), chain off {_chain.OffReasonText ?? "no"}, tracked {_table.Count} (own blown {ob}, own standing {os}, " +
                       $"foreign {fo}, maybe-live {mb}), own creates this start {_dsOwnCreates}, in quest {(_inQuest ? _questId.ToString() : "no")}, epoch {_epoch}");
         _hbFrameMs.Clear();
         _hbCostMs.Clear();

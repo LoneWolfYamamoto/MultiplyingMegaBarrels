@@ -1,8 +1,8 @@
 // Plugin.Scan.cs - Mutually Multiplying Mega Barrels: memory checks, load-time byte-pattern scans and the blast-cause scan.
 //
 //   IsReadable / IsWritable / IsExecutable, ReadSections, NoteGameModule, ScanOne, FindOne, CallTarget, FindAddUnitGlobals and the
-//   AddUnit lock reads, the store-width checks, HookStartProblem, the solo-check scans (SoloCheck.cs holds the pure byte checks),
-//   GameMem (IMem over IsReadable), and the cause scan (ScanForCallers, ScanStack, WalkUnwind, UnwindFrameSize, CallKind).
+//   AddUnit lock reads, the store-width checks, HookStartProblem, and the cause scan
+//   (ScanForCallers, ScanStack, WalkUnwind, UnwindFrameSize, CallKind).
 //   Nothing in this file calls game code. There is no type lookup through game code at all (no type-info call through the vtable,
 //   no ClassOf).
 
@@ -177,39 +177,6 @@ public partial class Plugin
     private static string CodeText(nint p) => InModule(p) ? $"+0x{(long)(p - _modBase):X}" : $"0x{p:X}";
 
     private static string Hex(byte[] bytes) => string.Join(" ", bytes.Select(x => x.ToString("X2")));
-
-    /// <summary>Fail-safe reads for SoloCheck (IsReadable first, never a game call).</summary>
-    private sealed class GameMem : IMem
-    {
-        public bool TryRead64(nint addr, out long value)
-        {
-            value = 0;
-            if (!IsReadable(addr, 8))
-                return false;
-            value = MemoryUtil.Read<long>(addr);
-            return true;
-        }
-
-        public bool TryRead32(nint addr, out int value)
-        {
-            value = 0;
-            if (!IsReadable(addr, 4))
-                return false;
-            value = MemoryUtil.Read<int>(addr);
-            return true;
-        }
-
-        public bool TryRead8(nint addr, out byte value)
-        {
-            value = 0;
-            if (!IsReadable(addr, 1))
-                return false;
-            value = MemoryUtil.Read<byte>(addr);
-            return true;
-        }
-
-        public byte[]? TryReadBlock(nint addr, int length) => length > 0 && IsReadable(addr, length) ? MemoryUtil.ReadBytes(addr, length) : null;
-    }
 
     // =====================================================================
     // module, sections and pattern scans (load time)
@@ -407,40 +374,6 @@ public partial class Plugin
                       $"(quat store found at {CodeText(quat)}), its BE4/C08 call goes to {CodeText(be4Call)} (store found at {CodeText(be4)})");
         if (quatCall != quat || be4Call != be4)
             return "the calls in the store block do not go to the quat and BE4/C08 stores found by pattern";
-        return null;
-    }
-
-    // ---- solo check scans ----
-
-    /// <summary>Finds the network global from the game's online check and confirms it with the member walk. Returns null and the global, or the failure.</summary>
-    private static string? ScanSolo(out nint netGlobal)
-    {
-        netGlobal = 0;
-        var onHits = PatternScanner.Scan(SoloCheck.OnlineCheckPattern) ?? new List<nint>();
-        if (onHits.Count != 1 || !_text.Contains(onHits[0]))
-            return $"online check pattern: {onHits.Count} hits";
-        var on = onHits[0];
-        var onBytes = IsReadable(on, SoloCheck.OnlineCheckLength) ? MemoryUtil.ReadBytes(on, SoloCheck.OnlineCheckLength) : null;
-        if (SoloCheck.CheckOnlineBytes(onBytes, out var rel) is { } p1)
-            return $"online check bytes: {p1}";
-        var g1 = on + 0x1A + rel;
-        var walkHits = PatternScanner.Scan(SoloCheck.MemberWalkPattern) ?? new List<nint>();
-        if (walkHits.Count != 1 || !_text.Contains(walkHits[0]))
-            return $"member walk pattern: {walkHits.Count} hits";
-        var wk = walkHits[0];
-        var wkBytes = IsReadable(wk, SoloCheck.MemberWalkLength) ? MemoryUtil.ReadBytes(wk, SoloCheck.MemberWalkLength) : null;
-        if (SoloCheck.CheckMemberWalkBytes(wkBytes, out var relw) is { } p2)
-            return $"member walk bytes: {p2}";
-        var g2 = wk + 0x22 + relw;
-        Note("CHECK", $"CHECK solo scan: online check at {CodeText(on)} reads the global {CodeText(g1)}, member walk at {CodeText(wk)} reads {CodeText(g2)}, " +
-                      $"expected +0x{SoloCheck.ExpectedNetRva:X}");
-        if (g1 != g2)
-            return "the online check and the member walk read different globals";
-        if ((long)(g1 - _modBase) != SoloCheck.ExpectedNetRva)
-            return $"the network global {CodeText(g1)} is not the expected +0x{SoloCheck.ExpectedNetRva:X} (game build changed?)";
-        if (!_data.Contains(g1) && !InModule(g1))
-            return "the network global is outside the game module";
-        netGlobal = g1;
         return null;
     }
 

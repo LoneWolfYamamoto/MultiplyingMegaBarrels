@@ -1,4 +1,4 @@
-# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.2.0
+# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.2.1
 
 Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hokage. When a Mega Barrel Bomb you placed blows up, the next Mega Barrel Bombs fly in from all sides, and the blasts keep going as long as they keep hitting the monster.
 
@@ -25,12 +25,12 @@ Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hoka
 ## Usage
 
 - It works as soon as it is installed. No key is needed. Place a Mega Barrel Bomb and set it off.
-- Only Mega Barrel Bombs you placed yourself start a chain. Barrels placed by other hunters do not.
+- Only your own Mega Barrel Bombs start a chain. Barrels of other hunters do not.
 - Barrels left standing after a chain start a new chain when they blow up, for example when you shoot them or a monster touches them.
 - The settings file is read once at game start, so an edit to it takes effect at the next game start. `Enabled` is read then: with `false`, nothing runs in that game start. To switch the plugin off, set `Enabled` to `false` and restart the game.
-- With ModMenu (an in-game menu opened with F5), the chain can also be switched off and on during play, when `Enabled` was `true` at game start. The on/off chosen in ModMenu is kept in `ModMenu.json` and applied again at the next game start. ModMenu is optional.
-- In ModMenu, tick the box Clear the leftover barrels now: the barrels this mod made that are still standing disappear without blowing up. Barrels placed by you or other hunters stay. A running chain stops.
-- Clearing works only in solo, in a quest or in the Guiding Lands, whatever `SoloOnly` is set to. The box unticks itself.
+- `F5` opens the settings menu: switch the chain off and on during play (when `Enabled` was `true` at game start). The choice also applies at the next game start.
+- To clear leftover barrels, press the button Clear leftover barrels in the `F5` menu: the barrels this mod made that are still standing disappear without blowing up. Barrels placed by you or other hunters stay. A running chain stops.
+- Clearing works in quests and in the Guiding Lands, in multiplayer too.
 
 ## Settings
 
@@ -39,30 +39,34 @@ Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hoka
 | `Name` | `"MultiplyingMegaBarrels"` | Config name used by SharpPluginLoader. Do not change. |
 | `Version` | `"1"` | SharpPluginLoader's config-format field, not the mod version. Leave it as it is. |
 | `Enabled` | `true` | `false` turns the plugin off for the whole game start (nothing is changed in the game). |
-| `SoloOnly` | `false` | `true` makes it work only when you play alone (no other hunter in your session and no other member in the quest). |
 | `WriteLog` | `false` | `true` writes a detailed log to `nativePC\plugins\CSharp\MultiplyingMegaBarrels\logs\` (a new file at each game start). `false` creates no file or folder. |
 | `ShowStatus` | `false` | `true` shows the state of the chain in one line in the top left corner during quests and in the Guiding Lands. |
 
-`ClearNow` is set only by ModMenu (its clear box) and is never saved in `MultiplyingMegaBarrels.json`.
+`ClearNow` is set only by the button in the `F5` menu and is never saved in `MultiplyingMegaBarrels.json`.
+
+## Settings menu (F5)
+
+- Press `F5` in the game to open the settings menu. It is built into this mod, so there is nothing else to download.
+- The menu lists all SharpPluginLoader mods you have installed. Most mods by LoneWolfYamamoto can be switched on and off and set up there while you play.
+- With several of these mods installed, there is still only one menu.
+- The menu starts in English and can be switched to Japanese. The language also applies to the settings screens of the mods. Its key (`MenuKey`), its language and the values you change are kept in `nativePC\plugins\CSharp\ModMenuSettings\ModMenuSettings.json`. Mods with a settings screen of their own keep their settings in their own json file.
+- A value you changed in the menu is used again at the next start, even if you edit the mod's config file. To change it, use the menu again, or delete `ModMenuSettings.json` while the game is closed.
 
 ## Multiplayer
 
-It also works online. The blasts deal heavy damage to monsters, which gives you an advantage. To use it only when you play alone, set `SoloOnly` to `true`.
+- It also works online. The blasts deal heavy damage to monsters, which gives you an advantage.
+- On the screen of a hunter who joined in the middle of the quest, one or two cleared barrels may stay.
 
 ## Known issues
 
-- A few barrels may be left standing after a chain. With ModMenu, you can clear them in solo (see Usage).
+- A few barrels may be left standing after a chain. You can clear them in the `F5` menu (see Usage).
 - In multiplayer the chain tends to stop sooner than in solo. This is being improved.
 - If another mod has changed the same part of the game's code, this plugin stays off (the reason is written to the SharpPluginLoader log).
 - If the config file cannot be read (for example because of a typing error), the plugin stays off in that game start.
 
-## Works well with
-
-- **ModMenu** (an in-game menu opened with F5): switch the chain on or off during play (when `Enabled` was `true` at game start). With 1.2.0 or later, you can also clear the leftover barrels with one tick box. It clears only the barrels the mod made, not the ones you placed, and only when you play alone, in a quest or in the Guiding Lands.
-
 ## Uninstallation
 
-Close the game and delete the folder `nativePC\plugins\CSharp\MultiplyingMegaBarrels`.
+Close the game and delete the folder `nativePC\plugins\CSharp\MultiplyingMegaBarrels`. When you have removed all mods by LoneWolfYamamoto, you can delete the folder `ModMenuSettings` too.
 
 ## Disclaimer
 
@@ -103,19 +107,18 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 
 ### 使い方
 
-導入するだけで動きます。キー操作はありません。大タル爆弾G を置いて、爆発させてください。
+導入するだけで動きます。キー操作は要りません。大タル爆弾G を置いて、爆発させてください。
 
-- 連鎖を始めるのは、自分で置いた大タル爆弾G だけです。ほかのハンターが置いたタルからは始まりません。
+- 連鎖を始めるのは、自分の大タル爆弾G だけです。ほかのハンターのタルからは始まりません。
 - 連鎖のあとに立ったまま残ったタルは、撃ったりモンスターが触れたりして爆発すると、そこからまた連鎖が始まります。
 - `Enabled` はゲームの起動時に読みます。起動時に `false` なら、その起動の間は何も動きません。止めるときは `Enabled` を `false` にして、ゲームを起動し直します。
-- ModMenu（F5 で開く MOD 切り替えメニュー）を一緒に入れると、起動時に `Enabled` が `true` なら、ゲームの途中でも連鎖をオン/オフできます。ModMenu で切り替えたオン/オフは `ModMenu.json` に残り、次の起動でも効きます。ModMenu は必須ではありません。
-- ModMenu の消す項目（残った大タル爆弾G をいま消す）にチェックを入れると、この MOD が出したタルのうち、立ったまま残っているものが爆発せずに消えます。自分やほかのハンターが置いたタルは消えません。続いている連鎖は止まります。
-- 消せるのは、ソロでクエスト中か導きの地にいるときだけです（`SoloOnly` の設定に関係なく）。チェックは自動で外れます。設定ファイルには保存されません。
+- `F5` の設定メニュー：起動時に `Enabled` が `true` なら、ゲームの途中で連鎖をオン/オフできます。切り替えたオン/オフは次の起動でも効きます。
+- 残ったタルを消すには、`F5` のメニューのボタン（残った大タル爆弾G を消す）を押します。この MOD が出したタルのうち、立ったまま残っているものが爆発せずに消えます。自分やほかのハンターが置いたタルは消えません。続いている連鎖は止まります。
+- 消せるのは、クエスト中か導きの地にいるときです。マルチプレイでも使えます。
 
 ### 主な設定
 
 - `Enabled`（初期値 `true`）：連鎖のオン/オフです。ゲームの起動時に読みます。
-- `SoloOnly`（初期値 `false`）：`true` にすると、ソロのときだけ動きます。
 - `ShowStatus`（初期値 `false`）：`true` にすると、クエスト中と導きの地で、画面の左上へ連鎖の状態を 1 行出します。
 - `WriteLog`（初期値 `false`）：`true` にすると、ログファイルを書きます。
 
@@ -124,16 +127,12 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 ### マルチプレイ
 
 - オンラインでも動きます。爆発はモンスターに大きなダメージを与えるので、有利になります。
-- ソロのときだけ動かすときは、`SoloOnly` を `true` にします。
+- クエストの途中から参加した人の画面には、消したタルが 1〜2 個残ることがあります。
 
 ### 注意点
 
-- 連鎖のあと、タルがいくつか立ったまま残ることがあります。ModMenu を入れていれば、ソロのときに消せます（使い方を参照）。
+- 連鎖のあと、タルがいくつか立ったまま残ることがあります。`F5` のメニューで消せます（使い方を参照）。
 - マルチプレイでは、ソロより連鎖が短く止まりやすくなります。現在改善中です。
-
-### おすすめの組み合わせ
-
-- ModMenu（F5 で開く MOD 切り替えメニュー）：起動時に `Enabled` が `true` なら、ゲームの途中で連鎖をオン/オフできます。1.2.0 以降は、残った大タル爆弾G をチェック 1 つで消せます。消すのは MOD が出したタルだけで（自分で置いたタルは消しません）、ソロでクエスト中か導きの地にいるときだけです。
 
 ### クレジット
 
@@ -150,9 +149,18 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 - zip をゲームフォルダ（`MonsterHunterWorld.exe` のある場所）に展開し、`nativePC\plugins\CSharp\MultiplyingMegaBarrels\MultiplyingMegaBarrels.dll` の位置に置かれるようにします。
 - 設定ファイル `nativePC\plugins\CSharp\MultiplyingMegaBarrels\MultiplyingMegaBarrels.json` は初回起動時に作られます。編集はゲームを閉じてから行ってください。
 
+### 設定メニュー（F5）
+
+- ゲーム中に `F5` を押すと、設定メニューが開きます。この MOD に入っているので、ほかに導入するものはありません。
+- メニューには、導入している SharpPluginLoader の MOD がすべて並びます。LoneWolfYamamoto の MOD は、ほとんどがゲーム中にオン/オフと設定を変えられます。
+- この作者の MOD を複数入れていても、メニューは 1 つだけです。
+- 初めは英語で、画面の上で日本語に切り替えられます。各 MOD の設定画面も同じ言語になります。メニューのキー（`MenuKey`）、言語、変えた値は `nativePC\plugins\CSharp\ModMenuSettings\ModMenuSettings.json` に残ります。自分の設定画面を持つ MOD の設定は、その MOD の json に残ります。
+- メニューで変えた値は、MOD の設定ファイルを書き換えても、次の起動でまた使われます。変えるときはメニューで変え直すか、ゲームを閉じて `ModMenuSettings.json` を削除してください。
+
 ### 削除
 
 - ゲームを閉じて `nativePC\plugins\CSharp\MultiplyingMegaBarrels` フォルダを削除します。
+- この作者の MOD をすべて削除したら、`ModMenuSettings` フォルダも削除できます。
 
 ### 注意
 

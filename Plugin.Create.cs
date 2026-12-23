@@ -2,11 +2,11 @@
 //
 //   DoCreate is the only game call of the plugin. Before the call: its own hard caps (one create per frame, a floor between
 //   creates), the AddUnit lock read before and after the log flush, CallTimeProblem right before the call (MOD ready, quest / area
-//   state, the parent re-check, the solo rule when SoloOnly is on, the timing), the own-call marker. After it: the vtable check of
-//   the return, the known-live check, then the 12 four-byte writes of the game's own placer (each checked writable first, each read
-//   back). After a good vtable the 12 fields are always written before any stop. Every refusal or surprise is either "CREATE NOT
-//   made" (the run ends) or OFF forStart. The create's a2 is the parent's +0xBF0 value captured at its blast read; the parent object
-//   is never passed to the game.
+//   state, the parent re-check, the timing), the own-call marker. After it: the vtable check of the return, the
+//   known-live check, then the 12 four-byte writes of the game's own placer (each checked writable first, each read back). After a
+//   good vtable the 12 fields are always written before any stop. Every refusal or surprise is either "CREATE NOT made" (the run
+//   ends) or OFF forStart. The create's a2 is the parent's +0xBF0 value captured at its blast read; the parent object is never
+//   passed to the game.
 //   StepOwnBarrels: the +1 setup check of each own barrel; its flight starts only when that check passes.
 //   StepFlights / FlightStep: each OnUpdate, for own, tracked, verified barrels only: check the barrel (same address, vtable, state,
 //   not blown), read +0x160 and the matrices, then write the next point to +0x160..+0x168 and the rotation to +0x170..+0x17C (each
@@ -410,8 +410,6 @@ public partial class Plugin
         CountLive(out var ob, out var os, out var fo, out var mb);
         if (ob + os + fo + mb + 1 > _chain.LiveCap)   // the cap in force (24 with pairs)
             return $"live {ob + os + fo + mb} + 1 > {_chain.LiveCap}";
-        if (SoloNow(out _, "call") is { } solo)
-            return $"not solo: {solo}";
         return null;
     }
 

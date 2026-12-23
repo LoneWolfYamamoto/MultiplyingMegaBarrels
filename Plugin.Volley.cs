@@ -28,10 +28,10 @@ namespace MultiplyingMegaBarrels;
 public partial class Plugin
 {
     // ---- the ID table patterns (read-only; nothing here is called or hooked) ----
-    // exe+0x-13E3129A0 (the barrel's first-update path): mov rcx,[rip+mgr]; mov rdx,rdi; call exe+0x-13E56F8F0 (setup); mov rax,[rdi];
+    // exe+0x1CED660 (the barrel's first-update path): mov rcx,[rip+mgr]; mov rdx,rdi; call exe+0x1A90710 (setup); mov rax,[rdi];
     // lea r8,[rip+..]; mov r9d,[rdi+0x8E4]. One hit at exe+0x1CED718 in this game version.
     private const string IdSetupSitePattern = "48 8B 0D ? ? ? ? 48 8B D7 E8 ? ? ? ? 48 8B 07 4C 8D 05 ? ? ? ? 44 8B 8F E4 08 00 00";
-    // exe+0x-13E314F90 (the barrel update): mov rcx,[rip+mgr]; mov rdx,rsi; call exe+0x-13E5676A0 (release); mov rcx,[rsi+0x830]; test rcx,rcx;
+    // exe+0x1CEB070 (the barrel update): mov rcx,[rip+mgr]; mov rdx,rsi; call exe+0x1A98960 (release); mov rcx,[rsi+0x830]; test rcx,rcx;
     // jz ..; test byte [rcx+0xC],0xE. One hit at exe+0x1CEB26A.
     private const string IdReleaseSitePattern = "48 8B 0D ? ? ? ? 48 8B D6 E8 ? ? ? ? 48 8B 8E 30 08 00 00 48 85 C9 74 ? F6 41 0C 0E";
     private const int IdSiteDisp = 3;

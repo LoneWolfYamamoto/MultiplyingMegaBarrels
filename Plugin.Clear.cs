@@ -6,9 +6,9 @@
 //
 // A menu (the ModMenu mod) sets Config.ClearNow; this step takes it (sets it back to false at once, so the menu box shows unticked
 // again) and clears, at most once per ClearMinGapMs. A request made while the mod is not ready is dropped with one line (UpdateCore).
-// On the OnUpdate thread outside any hook, area ready, no quest callback waiting, in a quest or the Guiding Lands, and solo by the
-// solo check (whatever SoloOnly says; refused when not solo or the check cannot read): the active run ends, every flight stops (no
-// more writes), then every tracked own barrel (OwnNo != 0) that is Standing, past its +1 setup and not already marked is checked:
+// Alone and in multiplayer alike, on the OnUpdate thread outside any hook, area ready, no quest callback waiting, in a quest or the
+// Guiding Lands: the active run ends, every flight stops (no more writes), then every tracked own barrel (OwnNo != 0) that is
+// Standing, past its +1 setup and not already marked is checked:
 // readable, vtable uGm017, +0xC == 8 (standing), +0x92C readable and writable. If 0x800 is already set it is only marked; otherwise
 // the bit is ORed in and read back. A marked barrel is RemovedByGame + ClearedByKey: not watched, not counted as standing, not a
 // re-throw, link parent or root, and its release without a blast is no surprise (VolleyReleased). Barrels placed by the hunter,
@@ -63,18 +63,6 @@ public partial class Plugin
         if (_busyReason is not null || !QuestCbQueue.IsEmpty)
         {
             Note("CLEAR", $"CLEAR {press} refused: {(_busyReason is not null ? $"area busy ({_busyReason})" : "a quest callback waits")}");
-            return;
-        }
-        // solo by the solo check, whatever SoloOnly says (in a room the barrels may be shared with the other hunters)
-        string? notSolo;
-        var readFailure = false;
-        if (_solo is null || !_soloOk)
-            notSolo = $"solo check not ready ({_soloLoadState})";
-        else
-            notSolo = _solo.SoloWhy(_mainPlayer, out readFailure);
-        if (notSolo is not null)
-        {
-            Note("CLEAR", $"CLEAR {press} refused: not solo ({notSolo}{(readFailure ? ", read failure" : "")}); nothing written");
             return;
         }
         // a barrel create still on its way to the table (a reused address could be a hunter's new barrel): try again
