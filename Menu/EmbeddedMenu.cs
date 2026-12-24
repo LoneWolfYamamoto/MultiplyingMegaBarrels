@@ -41,7 +41,7 @@ namespace EmbeddedModMenu
 {
     internal static class EmbeddedMenu
     {
-        public const string MenuVersion = "1.0.1";
+        public const string MenuVersion = "1.0.13";
         public const int Protocol = 1;
         public const string TableKey = "LoneWolfYamamoto.ModMenu.Hosts";
         // process data next to the table: true while the leading menu draws the settings screen of a mod (see Ui.InMenu). A fixed name too
