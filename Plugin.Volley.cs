@@ -166,7 +166,7 @@ public partial class Plugin
             // the game marked it for removal at its +1 setup (92C bit 0x800); its release without a blast is
             // what that mark announced, so no surprise and no OFF
             Note("STREAM", e.ClearedByKey
-                ? $"STREAM {e.Label} {e.Key} released by the game without a blast ({why}) after a clear from the menu marked it (92C bit 0x800); no surprise"
+                ? $"STREAM {e.Label} {e.Key} released by the game without a blast ({why}) after this mod marked it (92C bit 0x800, Plugin.Clear.cs); no surprise"
                 : $"STREAM {e.Label} {e.Key} released by the game without a blast ({why}), as announced at its +1 setup (92C bit 0x800); no surprise");
         }
         else if (VolleyRules.GoneProblem(e.OwnNo != 0, e.State == TrackState.Standing, wasFlying) && !_watchSurprised && !_flightsOff)

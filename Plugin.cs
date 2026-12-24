@@ -1,4 +1,4 @@
-// Mutually Multiplying Mega Barrels 1.2.1
+// Mutually Multiplying Mega Barrels 1.2.2
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Plugin.cs - the SharpPluginLoader entry (config, load checks, hooks), the per-frame steps, the table of tracked Mega Barrel
@@ -26,7 +26,8 @@
 //     vtable, no ClassOf, no trigger call.
 //   - The only game writes are the 12 four-byte fields of a barrel the create just returned (the values the game's own placer
 //     writes), and the position +0x160..+0x168 and rotation +0x170..+0x17C of the plugin's own flying barrels, each after its
-//     checks (checked writable first, read back) (Plugin.Create.cs).
+//     checks (checked writable first, read back) (Plugin.Create.cs), and the "remove this" bit 0x800 of +0x92C of own barrels left
+//     standing (Plugin.Clear.cs).
 //   - The game build, the byte patterns of every function and global used, and the store widths are checked at load; anything
 //     unexpected leaves the plugin off. Any surprise at run time turns the chain off for the quest or for the game start.
 //   - Every SharpPluginLoader callback catches its exceptions.
@@ -74,7 +75,7 @@ public partial class Plugin : IPlugin
     public string Name => "Mutually Multiplying Mega Barrels";
     public string Author => "LoneWolfYamamoto";
 
-    private const string Version = "1.2.1";
+    private const string Version = "1.2.2";
     private const string BuildKind = "stream";  // in the LOAD line
     private const string ModFolder = "MultiplyingMegaBarrels";
     private const string MegaBarrelVariant = "gm017_001";
@@ -313,7 +314,7 @@ public partial class Plugin : IPlugin
         // +0x92C got bit 0x800 at its +1 setup (StreamRules.RemovedAtSetup): the game is removing it; not flown, not
         // standing, its release without a blast is no surprise, and the watch skips it
         public bool RemovedByGame;
-        // marked by a clear from the menu (Plugin.Clear.cs); RemovedByGame is set too
+        // marked by a clear from the menu or by StepTidy (Plugin.Clear.cs); RemovedByGame is set too
         public bool ClearedByKey;
     }
 
@@ -1469,6 +1470,8 @@ public partial class Plugin : IPlugin
             TakeEnded(frame);   // a watch surprise turns the chain off (its RUN line now)
             // 12e. a clear asked from the menu (Config.ClearNow) clears the own barrels that stand (Plugin.Clear.cs)
             StepClearKey(frame, now);
+            // 12f. between two runs only a few own barrels stay standing, so that the next run has room (Plugin.Clear.cs)
+            StepTidy(now);
         }
         else
             StopAllFlights(busy ? $"area busy ({_busyReason})" : "a quest callback waits");   // no flight goes on over a skipped frame
@@ -2118,7 +2121,7 @@ public partial class Plugin : IPlugin
     /// </summary>
     private static string? OwnUnlandedText(TrackEntry? entry) =>
         entry is not { OwnNo: > 0 } ? null
-        : entry.RemovedByGame ? $"being removed by the game (92C bit 0x800{(entry.ClearedByKey ? ", set by a clear from the menu" : "")})"
+        : entry.RemovedByGame ? $"being removed by the game (92C bit 0x800{(entry.ClearedByKey ? ", set by this mod" : "")})"
         : entry.Flight is not { } f ? "never started (no flight)"
         : f.Stopped ? f.StopWhy == "arrived" ? null : $"stopped before it arrived ({f.StopWhy})"
         : f.Flying ? "was still flying"

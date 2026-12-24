@@ -712,10 +712,10 @@ public partial class Plugin
             else if (!IsReadable(a + FieldQuat, 16) || !SameBits(MemoryUtil.Read<Quaternion>(a + FieldQuat), f.LastQuat))
                 not = "not verified (+0x170 does not hold our last quat)";
         }
-        var uq = StreamRules.FinalQuat(f.Yaw0Deg);
+        var uq = StreamRules.FinalQuat(f.Yaw0Deg);   // the same quat as on arrival
         if (not is null && !StreamRules.QuatOk(uq))
             not = $"the upright quat {QuatText(uq)} is not a unit quat";
-        if (not is null)
+        if (not is not null)
         {
             f.UprightText = $"not set upright: {not}";
             StopFlight(t, f, why, frame, tag);

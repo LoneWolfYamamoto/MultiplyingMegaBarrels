@@ -1,4 +1,4 @@
-# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.2.1
+# Mutually Multiplying Mega Barrels (MultiplyingMegaBarrels) 1.2.2
 
 Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hokage. When a Mega Barrel Bomb you placed blows up, the next Mega Barrel Bombs fly in from all sides, and the blasts keep going as long as they keep hitting the monster.
 
@@ -55,11 +55,11 @@ Mutually Multiplying Explosive Tags, the dirty jutsu invented by the Second Hoka
 ## Multiplayer
 
 - It also works online. The blasts deal heavy damage to monsters, which gives you an advantage.
-- On the screen of a hunter who joined in the middle of the quest, one or two cleared barrels may stay.
+- On the screen of a hunter who joined in the middle of the quest, some of the barrels that were cleared or disappeared by themselves may stay.
 
 ## Known issues
 
-- A few barrels may be left standing after a chain. You can clear them in the `F5` menu (see Usage).
+- A few barrels may be left standing after a chain. When there are more than 4, the others soon disappear by themselves without blowing up, so that the next chain has room. You can clear the last ones in the `F5` menu (see Usage).
 - In multiplayer the chain tends to stop sooner than in solo. This is being improved.
 - If another mod has changed the same part of the game's code, this plugin stays off (the reason is written to the SharpPluginLoader log).
 - If the config file cannot be read (for example because of a typing error), the plugin stays off in that game start.
@@ -127,11 +127,11 @@ Source: https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels
 ### マルチプレイ
 
 - オンラインでも動きます。爆発はモンスターに大きなダメージを与えるので、有利になります。
-- クエストの途中から参加した人の画面には、消したタルが 1〜2 個残ることがあります。
+- クエストの途中から参加した人の画面には、消したタルや自動で消えたタルがいくつか残ることがあります。
 
 ### 注意点
 
-- 連鎖のあと、タルがいくつか立ったまま残ることがあります。`F5` のメニューで消せます（使い方を参照）。
+- 連鎖のあと、タルがいくつか立ったまま残ることがあります。4 個より多い分は、次の連鎖の空きを作るため、まもなく爆発せずに自動で消えます。残りは `F5` のメニューで消せます（使い方を参照）。
 - マルチプレイでは、ソロより連鎖が短く止まりやすくなります。現在改善中です。
 
 ### クレジット

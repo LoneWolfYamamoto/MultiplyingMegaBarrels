@@ -57,6 +57,13 @@ public static class StreamRules
     // two values of the root's hunter slot (Be4); the next launch waits while that count + 1 > 16. 16 from play: at most 9 stood at once with nothing
     // wrong; a normal pair run peaks at 10 (the model), so 16 leaves room for 6 leftovers before it waits
     public const int MaxTrackedPairs = 16;           // the BE4 share cap with pairs
+    // own barrels left standing by earlier runs, between two runs (Plugin.StepTidy). A run never has more than 12 barrels of its own
+    // standing (MaxStandingPairs), so with 16 - 12 = 4 left over the next run still has all of its room
+    public const int MaxLeftover = 4;
+    // right after a run a few more may stay: the hunter may be shooting at one already, and one the game is taking away starts no run
+    public const int MaxJustLeft = 8;
+    public const double JustLeftMs = 1000;
+    public const float FarLeftoverU = 3000f;         // the ones farther than this from the hunter are taken away first
     public const double PairEarlyGraceMs = 100;      // the early slot rule: both members of a slot this long past their plan, unblown ...
     // ... and no blast of the run for more than this. The play logs have 0DC blasts after up to 495 ms of silence;
     // 250 ms would have stopped three runs (at S52, S16 and S18) that went on

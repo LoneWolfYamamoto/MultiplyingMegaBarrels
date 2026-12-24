@@ -1,4 +1,5 @@
-// Plugin.Clear.cs - Mutually Multiplying Mega Barrels: clearing the own barrels left standing, asked from a menu.
+// Plugin.Clear.cs - Mutually Multiplying Mega Barrels: clearing the own barrels left standing, asked from a menu (StepClearKey) or, between two
+// runs, by the mod itself when many are left (StepTidy). Both use the same checks and the same write (MarkForRemoval).
 //
 // The game removes a gimmick by setting bit 0x800 of its +0x92C; it then releases it within about 40 frames without a blast (the
 // mod already sees this for barrels the game removes at their setup). A clear sets the same bit on own barrels that stand: no game
@@ -13,7 +14,12 @@
 // the bit is ORed in and read back. A marked barrel is RemovedByGame + ClearedByKey: not watched, not counted as standing, not a
 // re-throw, link parent or root, and its release without a blast is no surprise (VolleyReleased). Barrels placed by the hunter,
 // other hunters' barrels and maybe-live entries from an earlier epoch are not touched.
+//
+// StepTidy (1.2.2): own barrels left standing count among the 16 that may share the root slot's two BE4 values, so with 16 of them no new run
+// could start. While no run is active only StreamRules.MaxLeftover of them stay (MaxJustLeft in the first second after a run, as the hunter may
+// already be shooting at them). The ones far from the hunter go first, then the oldest.
 
+using System.Numerics;
 using SharpPluginLoader.Core.Memory;
 
 namespace MultiplyingMegaBarrels;
@@ -77,7 +83,6 @@ public partial class Plugin
         TakeEnded(frame);
         StopAllFlightsUpright("clear from the menu");   // a verified tumbling barrel stops upright; the rest stop with no write
         StopAllFlights("clear from the menu");
-        var vtBarrel = _modBase + (nint)BarrelVtableRva;
         int marked = 0, already = 0, skipped = 0, failed = 0, game = 0, maybeLive = 0, noSetup = 0;
         foreach (var t in _table.ToList())
         {
@@ -100,51 +105,108 @@ public partial class Plugin
                 ClearLine($"CLEAR {press} {t.Label} {t.Key} skipped: before its +1 setup");
                 continue;
             }
-            var a = t.Key.Addr;
-            string? skip = null;
-            uint st = 0, f92c = 0;
-            if (!IsReadable(a, 8) || MemoryUtil.Read<nint>(a) != vtBarrel)
-                skip = "not a live barrel any more (StepTracked releases it)";
-            else if (!IsReadable(a + FieldSt, 4) || (st = MemoryUtil.Read<uint>(a + FieldSt)) != 8)
-                skip = $"st {st}, not 8 (not standing)";
-            else if (!IsReadable(a + Field92C, 4))
-                skip = "+0x92C not readable";
-            else
-                f92c = MemoryUtil.Read<uint>(a + Field92C);
-            if (skip is not null)
+            switch (MarkForRemoval(t, out var text))
             {
-                skipped++;
-                ClearLine($"CLEAR {press} {t.Label} {t.Key} skipped: {skip}");
-                continue;
+                case ClearResult.Marked: marked++; break;
+                case ClearResult.Already: already++; break;
+                case ClearResult.Skipped: skipped++; break;
+                default: failed++; break;
             }
-            if ((f92c & ClearBit) != 0)
-            {
-                already++;
-                t.RemovedByGame = true;
-                t.ClearedByKey = true;
-                ClearLine($"CLEAR {press} {t.Label} {t.Key} already marked (92C 0x{f92c:X}); not written");
-                continue;
-            }
-            if (!Write4(a + Field92C, ClearBit, orMask: true, out var old, out var rb, out _, out var why))
-            {
-                failed++;
-                ClearLine($"CLEAR {press} {t.Label} {t.Key} not written: +0x92C not writable ({why})");
-                continue;
-            }
-            if ((rb & ClearBit) == 0)
-            {
-                failed++;
-                ClearLine($"CLEAR {press} {t.Label} {t.Key} written but read back 0x{rb:X} without 0x800 (was 0x{old:X})");
-                continue;
-            }
-            marked++;
-            t.RemovedByGame = true;
-            t.ClearedByKey = true;
-            ClearLine($"CLEAR {press} {t.Label} {t.Key} marked: 92C 0x{old:X} -> 0x{rb:X}");
+            ClearLine($"CLEAR {press} {t.Label} {t.Key} {text}");
         }
         Note("CLEAR", $"CLEAR {press} (menu): {runText}, flights stopped; own standing barrels marked {marked}, already marked {already}, " +
                       $"skipped {skipped} (before setup {noSetup}), not written {failed}, maybe-live from an earlier epoch {maybeLive} (not touched); " +
                       $"game barrels standing {game} (not touched); the game releases the marked ones");
+    }
+
+    private enum ClearResult { Marked, Already, Skipped, Failed }
+
+    /// <summary>checks an own Standing barrel past its +1 setup and sets the game's "remove this" bit on it. Not standing any more: nothing is written.</summary>
+    private ClearResult MarkForRemoval(TrackEntry t, out string text)
+    {
+        var a = t.Key.Addr;
+        string? skip = null;
+        uint st = 0, f92c = 0;
+        if (!IsReadable(a, 8) || MemoryUtil.Read<nint>(a) != _modBase + (nint)BarrelVtableRva)
+            skip = "not a live barrel any more (StepTracked releases it)";
+        else if (!IsReadable(a + FieldSt, 4) || (st = MemoryUtil.Read<uint>(a + FieldSt)) != 8)
+            skip = $"st {st}, not 8 (not standing)";
+        else if (!IsReadable(a + Field92C, 4))
+            skip = "+0x92C not readable";
+        else
+            f92c = MemoryUtil.Read<uint>(a + Field92C);
+        if (skip is not null)
+        {
+            text = $"skipped: {skip}";
+            return ClearResult.Skipped;
+        }
+        if ((f92c & ClearBit) != 0)
+        {
+            t.RemovedByGame = true;
+            t.ClearedByKey = true;
+            text = $"already marked (92C 0x{f92c:X}); not written";
+            return ClearResult.Already;
+        }
+        if (!Write4(a + Field92C, ClearBit, orMask: true, out var old, out var rb, out _, out var why))
+        {
+            text = $"not written: +0x92C not writable ({why})";
+            return ClearResult.Failed;
+        }
+        if ((rb & ClearBit) == 0)
+        {
+            text = $"written but read back 0x{rb:X} without 0x800 (was 0x{old:X})";
+            return ClearResult.Failed;
+        }
+        t.RemovedByGame = true;
+        t.ClearedByKey = true;
+        text = $"marked: 92C 0x{old:X} -> 0x{rb:X}";
+        return ClearResult.Marked;
+    }
+
+    /// <summary>step 12f: between two runs, takes away the own barrels left standing beyond the last few. Called only on frames with reads.</summary>
+    private void StepTidy(long now)
+    {
+        if (_chain.RunActive || !_chain.CanAct)
+            return;
+        var most = Ms(now - _lastRunStopTs) < StreamRules.JustLeftMs ? StreamRules.MaxJustLeft : StreamRules.MaxLeftover;
+        var extra = _table.Count(t => t.OwnNo != 0 && t.State != TrackState.Blown && !t.RemovedByGame) - most;
+        if (extra <= 0 || GetCurrentThreadId() != _updateTid || _hookDepth != 0 || !QuestOk(out _))
+            return;
+        // a barrel create still on its way to the table (a reused address could be a hunter's new barrel): the next frame does it
+        if (Volatile.Read(ref _gm017InFlight) != 0 || !CreateQueue.IsEmpty)
+            return;
+        int far = 0, near = 0;
+        foreach (var farOnly in new[] { true, false })
+        {
+            foreach (var t in _table)   // in the order they were made, the oldest first
+            {
+                if (extra <= 0)
+                    break;
+                // not one in flight or about to fly, one before its +1 setup, one from an earlier epoch, or one blowing up right now
+                if (t.OwnNo == 0 || t.State != TrackState.Standing || t.RemovedByGame || !t.SetupDone || t.Flight is { Stopped: false } ||
+                    (farOnly && !FarFromHunter(t.Key.Addr)) || !HasHealth(t.Key.Addr) ||
+                    MarkForRemoval(t, out _) is not (ClearResult.Marked or ClearResult.Already))
+                    continue;
+                extra--;
+                if (farOnly)
+                    far++;
+                else
+                    near++;
+            }
+        }
+        if (far + near > 0)
+            Note("CLEAR", $"TIDY {far + near} leftover barrels are taken away ({far} far from the hunter, {near} near), {most + extra} stay");
+    }
+
+    private bool FarFromHunter(nint barrel) =>
+        _playerPos is { } p && IsReadable(barrel + CoordPositionOffset, 12) &&
+        Vector3.Distance(MemoryUtil.Read<Vector3>(barrel + CoordPositionOffset), p) > StreamRules.FarLeftoverU;
+
+    // health above 0 through +0x888, as FlightStep reads it
+    private static bool HasHealth(nint barrel)
+    {
+        var f888 = IsReadable(barrel, 8) && IsReadable(barrel + 0x888, 8) ? MemoryUtil.Read<nint>(barrel + 0x888) : 0;
+        return f888 != 0 && ((long)f888 & 7) == 0 && IsReadable(f888 + 0x60, 8) && MemoryUtil.Read<float>(f888 + 0x64) > 0;
     }
 
     private void ClearLine(string text)

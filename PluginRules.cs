@@ -220,9 +220,10 @@ public static class PluginRules
         var what = reason.StartsWith("L12") ? $"3 misses ({blasts} blasts)"
             : reason.StartsWith("child own#") ? $"next barrel did not go off ({blasts} blasts)"
             : reason.StartsWith("L8: live") && reason.Contains("still at the cap") ? $"too many barrels at the spot ({blasts} blasts)"
-            // pre-deploy S1 not made because too many barrels stand (the stand cap or the tracked cap held it past
-            // the 400-ms bound); the status names the own leftovers of earlier runs
-            : reason.StartsWith("L3: the parent's blast was read") && (reason.Contains("tracked cap:") || reason.Contains("stand cap:"))
+            // pre-deploy S1 not made because too many barrels stand (the stand cap, or the tracked cap, which with pairs is
+            // the BE4 share cap, held it past the 400-ms bound); the status names the own leftovers of earlier runs
+            : reason.StartsWith("L3: the parent's blast was read") &&
+              (reason.Contains("BE4 share cap:") || reason.Contains("tracked cap:") || reason.Contains("stand cap:"))
                 ? $"stream not started: too many barrels standing ({LeftoverCount(reason)} own leftovers from earlier runs)"
             // the 400-ms bound of the wait (EvaluateLink L3, the Tick backstop, or CallTimeProblem after a slow Flush)
             : reason.StartsWith("L3: the parent's blast was read") && reason.Contains("over the bound") ? $"waited too long for the next barrel ({blasts} blasts)"
